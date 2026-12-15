@@ -1,0 +1,36 @@
+node_modules/
+dist/
+*.local
+*.bak-*
+.DS_Store
+Thumbs.db
+vite.config.ts.timestamp-*
+_build_log.txt
+build_result.txt
+tc_result.txt
+verify.txt
+fe-verify.txt
+bd.exit
+bd_summary.txt
+ports.txt
+.tmp-*
+
+# 环境变量 / 密钥
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# 设计工具缓存 / 截图
+.designkit-history-delivery/
+tools/_shots/
+
+# 日志
+logs/
+*.log
+
+# 编辑器
+.idea/
+.vscode/
+
