@@ -119,7 +119,9 @@ function onSignup() {
       <div class="deco deco--2" />
 
       <div class="showcase__brand">
-        <span class="showcase__logo">G</span>
+        <span class="showcase__logo">
+          <img src="/logo.png" alt="GLT · TeacherHub" class="showcase__logo-img" />
+        </span>
         <span class="showcase__name">GLT · TeacherHub</span>
       </div>
 
@@ -129,11 +131,6 @@ function onSignup() {
           :show-password="showPassword"
           :password-length="form.password.length"
         />
-      </div>
-
-      <div class="showcase__foot">
-        <span>教务排课 · 考勤 · 作业 · AI 助手</span>
-        <span>© 2026 GLT.STUDIO</span>
       </div>
     </section>
 
@@ -329,22 +326,36 @@ function onSignup() {
         </div>
       </main>
 
-      <!-- 底部三项能力轻盈收口 -->
-      <footer class="relative z-10 flex items-center justify-center gap-5 text-[11.5px] text-ink-3">
-        <span class="inline-flex items-center gap-1.5">
-          <CalendarDays class="h-3.5 w-3.5 text-[#9b7a40] dark:text-[#dfc38d]" />
-          智能排课
-        </span>
-        <span class="h-1 w-1 rounded-full bg-line" />
-        <span class="inline-flex items-center gap-1.5">
-          <Sparkles class="h-3.5 w-3.5 text-[#9b7a40] dark:text-[#dfc38d]" />
-          AI 教学助教
-        </span>
-        <span class="h-1 w-1 rounded-full bg-line" />
-        <span class="inline-flex items-center gap-1.5">
-          <ShieldCheck class="h-3.5 w-3.5 text-[#9b7a40] dark:text-[#dfc38d]" />
-          多端实时同步
-        </span>
+      <!-- 底部能力标签与版权备案收口 -->
+      <footer class="relative z-10 flex flex-col items-center gap-2 text-[11.5px] text-ink-3">
+        <div class="flex flex-wrap items-center justify-center gap-x-5 gap-y-1.5">
+          <span class="inline-flex items-center gap-1.5">
+            <CalendarDays class="h-3.5 w-3.5 text-[#9b7a40] dark:text-[#dfc38d]" />
+            智能排课
+          </span>
+          <span class="h-1 w-1 rounded-full bg-line" />
+          <span class="inline-flex items-center gap-1.5">
+            <Sparkles class="h-3.5 w-3.5 text-[#9b7a40] dark:text-[#dfc38d]" />
+            AI 教学助教
+          </span>
+          <span class="h-1 w-1 rounded-full bg-line" />
+          <span class="inline-flex items-center gap-1.5">
+            <ShieldCheck class="h-3.5 w-3.5 text-[#9b7a40] dark:text-[#dfc38d]" />
+            多端实时同步
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-[11px] text-ink-3/80">
+          <span>© 2026 格物致新信息技术工作室</span>
+          <span class="h-2.5 w-px bg-line-weak" aria-hidden="true" />
+          <a
+            href="https://beian.miit.gov.cn/"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="transition-colors hover:text-ink-2 hover:underline"
+          >
+            苏ICP备2026098847号
+          </a>
+        </div>
       </footer>
     </section>
   </div>
@@ -513,13 +524,19 @@ function onSignup() {
 .showcase__logo {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
+  padding: 4px;
   border-radius: 10px;
-  font-weight: 800;
-  font-size: 18px;
   background: rgba(255, 255, 255, 0.16);
   backdrop-filter: blur(8px);
+}
+
+.showcase__logo-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
 }
 
 .showcase__name {
@@ -535,14 +552,5 @@ function onSignup() {
   align-items: flex-end;
   justify-content: center;
   height: 500px;
-}
-
-.showcase__foot {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  color: rgba(255, 255, 255, 0.6);
 }
 </style>
