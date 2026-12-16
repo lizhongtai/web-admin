@@ -219,7 +219,7 @@ function isFixedRight(col?: TableColumn<TData>) {
 
     <div ref="scrollWrapRef" class="min-h-0 flex-1 overflow-auto">
       <table class="w-full border-collapse text-[13.5px]">
-        <thead class="sticky top-0 z-10 backdrop-blur-sm" style="background-color: color-mix(in srgb, var(--table-head-bg) 95%, transparent)">
+        <thead class="sticky top-0 z-20 backdrop-blur-sm" style="background-color: color-mix(in srgb, var(--table-head-bg) 96%, transparent)">
           <tr class="border-b border-line-weak">
             <th
               v-for="(header, idx) in table.getFlatHeaders()"

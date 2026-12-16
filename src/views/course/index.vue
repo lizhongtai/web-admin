@@ -337,8 +337,8 @@ const enrollForm = reactive({
   remark: ''
 })
 
-function syncRosterHourRows(students?: CourseItem['students']) {
-  rosterHourRows.value = (students ?? []).map((s) => {
+function syncRosterHourRows(students?: CourseItem['students'], skipIfSame = false) {
+  const nextRows: RosterStudentHourRow[] = (students ?? []).map((s) => {
     const rem = Number(s.remainingHours ?? 0)
     return {
       studentId: Number(s.studentId),
@@ -353,6 +353,25 @@ function syncRosterHourRows(students?: CourseItem['students']) {
       remainingHours: rem
     }
   })
+  if (
+    skipIfSame &&
+    nextRows.length === rosterHourRows.value.length &&
+    nextRows.every((n, i) => {
+      const c = rosterHourRows.value[i]
+      return (
+        c &&
+        c.studentId === n.studentId &&
+        c.originalHours === n.originalHours &&
+        c.totalHours === n.totalHours &&
+        c.usedHours === n.usedHours &&
+        c.realName === n.realName &&
+        c.studentNo === n.studentNo
+      )
+    })
+  ) {
+    return
+  }
+  rosterHourRows.value = nextRows
 }
 
 function getRosterHourDelta(item: RosterStudentHourRow) {
@@ -458,15 +477,15 @@ async function openRoster(row: CourseItem) {
   enrollForm.openAccount = true
   enrollForm.totalHours = 20
   enrollForm.remark = ''
-  syncRosterHourRows(row.students)
-  await loadCourseDetail(row.id)
+  syncRosterHourRows(row.students, false)
+  await loadCourseDetail(row.id, true)
 }
 
-async function loadCourseDetail(id: number) {
+async function loadCourseDetail(id: number, skipIfSame = false) {
   rosterLoading.value = true
   try {
     rosterDetail.value = await getCourse(id)
-    syncRosterHourRows(rosterDetail.value?.students)
+    syncRosterHourRows(rosterDetail.value?.students, skipIfSame)
     if (!rosterDetail.value?.students?.length) {
       enrollExpanded.value = true
     }

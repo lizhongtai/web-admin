@@ -741,7 +741,7 @@ html.dark .lg-active-lens {
 }
 .drawer-right-enter-from,
 .drawer-right-leave-to {
-  transform: translateX(36px) scale(0.992);
+  transform: translateX(28px);
   opacity: 0;
 }
 
@@ -975,11 +975,9 @@ html:not(.dark)::view-transition-new(root) {
 @keyframes sheetItemGlide {
   from {
     opacity: 0;
-    transform: translateY(8px);
   }
   to {
     opacity: 1;
-    transform: none;
   }
 }
 
@@ -1095,12 +1093,12 @@ html.dark .j-table-fixed-right {
 }
 
 thead .j-table-fixed-right {
-  z-index: 20;
+  z-index: 30;
   background-color: var(--table-head-bg);
 }
 
 tbody .j-table-fixed-right {
-  z-index: 10;
+  z-index: 5;
   background-color: var(--card);
   transition: background-color 0.15s ease;
 }
