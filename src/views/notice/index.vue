@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Plus, Pin, Trash2, Eye, Check, Search, RotateCcw } from 'lucide-vue-next'
+import { Plus, Pin, Trash2, Eye, Check, Search, RotateCcw, RefreshCw, Sparkles, Megaphone, FileText, SlidersHorizontal } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
 import JInput from '@/components/ui/JInput.vue'
@@ -49,7 +49,7 @@ function resetFilters() {
   page.value = 1
 }
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['notices', noticeScope, page, pageSize, keyword, targetRole, mineOnly],
   queryFn: () =>
     noticeScope.value === 'my'
@@ -68,6 +68,11 @@ const { data: listRes, isLoading } = useQuery({
         })
 })
 
+async function handleRefresh() {
+  await refetch()
+  toast.success('已刷新')
+}
+
 const { data: audienceOpts } = useQuery({
   queryKey: ['notices', 'audience'],
   queryFn: () => getNoticeAudienceOptions(),
@@ -82,6 +87,14 @@ const form = reactive({
   content: '',
   targetRoles: [] as string[],
   isTop: false
+})
+
+const selectedAudienceNames = computed(() => {
+  const opts = audienceOpts.value ?? []
+  const names = form.targetRoles
+    .map((code) => opts.find((o) => o.roleCode === code)?.roleName || code)
+    .filter(Boolean)
+  return names.length ? names.join(' · ') : '待选择接收角色'
 })
 
 watch(audienceOpts, (opts) => {
@@ -213,6 +226,10 @@ function sanitizeNoticeHtml(raw?: string | null): string {
   <div class="space-y-5">
     <JPageHeader title="公告栏管理" subtitle="向老师、学生或家长发布教务公告，支持置顶与即时撤回">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JTabs
           v-model="noticeScope"
           :items="[
@@ -315,63 +332,150 @@ function sanitizeNoticeHtml(raw?: string | null): string {
       </JDataTable>
     </div>
 
-    <!-- 发布抽屉 -->
+    <!-- 发布抽屉（高级静奢画室风） -->
     <JDrawer
       v-model:open="publishOpen"
       title="起草教务公告"
       subtitle="支持富文本排版，发布后实时推送至选定角色信箱与小程序端"
       width="max-w-2xl"
     >
-      <div class="space-y-6">
-        <section class="space-y-4">
-          <div class="sheet-section-head">主题与触达范围</div>
-          <JFormField label="公告标题" required>
-            <JInput v-model="form.title" placeholder="请输入简洁明了的公告标题" />
-          </JFormField>
+      <div class="space-y-5">
+        <!-- 顶部：深墨香槟金实时预览公告名片卡 -->
+        <div
+          class="relative overflow-hidden rounded-[22px] border border-[#c9a96e]/35 bg-gradient-to-br from-[#1f1c18] via-[#27221c] to-[#171512] p-5 text-[#f5efe4] shadow-[0_18px_38px_-18px_rgba(20,16,12,0.55)]"
+        >
+          <div
+            class="pointer-events-none absolute -top-12 -right-8 h-36 w-36 rounded-full opacity-50 blur-2xl"
+            style="background: radial-gradient(circle, rgba(223, 195, 141, 0.4), transparent 70%)"
+          />
+          <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#dfc38d]/55 to-transparent" />
 
-          <JFormField label="可见范围" required :hint="`已选 ${form.targetRoles.length} 类角色`">
-            <div class="flex flex-wrap gap-2.5">
-              <button
-                v-for="opt in (audienceOpts ?? []).filter((a) => a.allowed)"
-                :key="opt.roleCode"
-                type="button"
-                class="group inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition-all duration-200 active:scale-95"
-                :class="
-                  form.targetRoles.includes(opt.roleCode)
-                    ? 'border-accent bg-accent text-accent-fg shadow-[0_6px_16px_-6px_rgba(199,69,42,0.45)]'
-                    : 'border-line-weak bg-paper/55 text-ink-2 hover:border-line hover:bg-card'
-                "
-                @click="toggleRole(opt.roleCode)"
+          <div class="relative z-10 flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#dfc38d]/45 bg-[#2a241d] text-[#e6cca0]"
               >
-                <span
-                  class="flex h-4 w-4 items-center justify-center rounded-full transition-colors"
-                  :class="form.targetRoles.includes(opt.roleCode) ? 'bg-white/25 text-white' : 'bg-line-weak/70 text-transparent'"
-                >
-                  <Check class="h-2.5 w-2.5" />
-                </span>
-                <span>{{ opt.roleName }}</span>
-              </button>
+                <Megaphone class="h-5 w-5" />
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#cbb794]/80 uppercase">
+                  <Sparkles class="h-3 w-3 text-[#dfc38d]" />
+                  <span>NOTICE DRAFT</span>
+                </div>
+                <div class="mt-0.5 truncate font-serif text-base font-bold text-[#fbf7f0]">
+                  {{ form.title.trim() || '未命名教务公告标题预览' }}
+                </div>
+                <div class="mt-1 truncate text-[11px] text-[#b8ab96]">
+                  触达范围：{{ selectedAudienceNames }}
+                </div>
+              </div>
             </div>
-          </JFormField>
-        </section>
 
-        <section class="space-y-3.5">
-          <div class="sheet-section-head">公告正文</div>
-          <JRichEditor v-model="form.content" mode="full" :min-height="280" :quick-chips="[]" placeholder="输入教务公告正文，支持标题、列表、对齐、重点标色、引用与链接…" />
-        </section>
-
-        <div class="flex items-center justify-between rounded-2xl bg-paper/55 px-4 py-3">
-          <div>
-            <div class="text-xs font-bold text-ink">置顶此公告</div>
-            <div class="mt-0.5 text-[11px] text-ink-3">置顶后将长期固定在公告栏与小程序通知顶部</div>
+            <span
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+              :class="
+                form.isTop
+                  ? 'border-amber-400/35 bg-amber-400/15 text-amber-300'
+                  : 'border-white/15 bg-white/10 text-white/75'
+              "
+            >
+              <Pin v-if="form.isTop" class="h-3 w-3" />
+              {{ form.isTop ? '置顶公告' : '普通公告' }}
+            </span>
           </div>
-          <JSwitch v-model="form.isTop" />
+        </div>
+
+        <!-- 分组卡片 1：主题与触达范围 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <Megaphone class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">主题与触达范围</h4>
+              <p class="text-[11px] text-ink-3">填写公告标题并勾选可见角色，实时同步推送</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <JFormField label="公告标题" required>
+              <JInput v-model="form.title" placeholder="请输入简洁明了的公告标题" />
+            </JFormField>
+
+            <JFormField label="可见范围" required :hint="`已选 ${form.targetRoles.length} 类角色`">
+              <div class="flex flex-wrap gap-2.5">
+                <button
+                  v-for="opt in (audienceOpts ?? []).filter((a) => a.allowed)"
+                  :key="opt.roleCode"
+                  type="button"
+                  class="group inline-flex cursor-pointer items-center gap-2 rounded-full border px-4 py-2 text-xs font-bold transition-all duration-200 active:scale-95"
+                  :class="
+                    form.targetRoles.includes(opt.roleCode)
+                      ? 'border-accent bg-accent text-accent-fg shadow-[0_6px_16px_-6px_rgba(199,69,42,0.45)]'
+                      : 'border-line-weak bg-card/85 text-ink-2 hover:border-line hover:bg-card'
+                  "
+                  @click="toggleRole(opt.roleCode)"
+                >
+                  <span
+                    class="flex h-4 w-4 items-center justify-center rounded-full transition-colors"
+                    :class="form.targetRoles.includes(opt.roleCode) ? 'bg-white/25 text-white' : 'bg-line-weak/70 text-transparent'"
+                  >
+                    <Check class="h-2.5 w-2.5" />
+                  </span>
+                  <span>{{ opt.roleName }}</span>
+                </button>
+              </div>
+            </JFormField>
+          </div>
+        </div>
+
+        <!-- 分组卡片 2：公告正文 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <FileText class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">公告正文</h4>
+              <p class="text-[11px] text-ink-3">支持标题、列表、标色、引用等富文本排版</p>
+            </div>
+          </div>
+
+          <JRichEditor v-model="form.content" mode="full" :min-height="260" :quick-chips="[]" placeholder="输入教务公告正文，支持标题、列表、对齐、重点标色、引用与链接…" />
+        </div>
+
+        <!-- 分组卡片 3：发布选项 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <SlidersHorizontal class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">置顶与展示选项</h4>
+              <p class="text-[11px] text-ink-3">控制重要教务通知是否在公告栏顶部高亮固定</p>
+            </div>
+          </div>
+
+          <div class="flex items-center justify-between gap-3 rounded-2xl border border-line-weak bg-card/85 px-4 py-2.5">
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-ink">置顶此公告</div>
+              <div class="mt-0.5 text-[11px] text-ink-3">置顶后将长期固定在公告栏与小程序通知顶部</div>
+            </div>
+            <JSwitch v-model="form.isTop" />
+          </div>
         </div>
       </div>
 
       <template #footer>
-        <JButton variant="secondary" @click="publishOpen = false">取消</JButton>
-        <JSendPlaneButton label="立即发布" sent-label="已发布 ✓" :loading="publishing" @click="submitPublish" />
+        <div class="flex w-full items-center justify-between gap-3">
+          <span class="hidden text-[11.5px] text-ink-3 sm:inline">
+            发布后将立即送达选定角色的通知中心
+          </span>
+          <div class="ml-auto flex items-center gap-2">
+            <JButton variant="secondary" @click="publishOpen = false">取消</JButton>
+            <JSendPlaneButton label="立即发布" sent-label="已发布 ✓" :loading="publishing" @click="submitPublish" />
+          </div>
+        </div>
       </template>
     </JDrawer>
 

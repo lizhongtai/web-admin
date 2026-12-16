@@ -47,7 +47,12 @@ const statusFilter = ref<'all' | 'pending' | 'present' | 'abnormal'>('all')
 const batchSigning = ref(false)
 const updatingStudentId = ref<number | null>(null)
 
-const { data: daySchedulesRes, isLoading: loadingSchedules } = useQuery({
+const {
+  data: daySchedulesRes,
+  isLoading: loadingSchedules,
+  isFetching: fetchingSchedules,
+  refetch: refetchSchedules
+} = useQuery({
   queryKey: ['schedules', 'attendance-day', selectedDate],
   queryFn: () => {
     const startUtc = toUtcIso(`${selectedDate.value} 00:00:00`)
@@ -79,11 +84,27 @@ watch(activeScheduleId, () => {
 
 const activeSchedule = computed(() => daySchedules.value.find((s) => s.id === activeScheduleId.value) ?? null)
 
-const { data: attendanceList, isLoading: loadingAttendance, refetch } = useQuery<AttendanceItem[]>({
+const {
+  data: attendanceList,
+  isLoading: loadingAttendance,
+  isFetching: fetchingAttendance,
+  refetch
+} = useQuery<AttendanceItem[]>({
   queryKey: ['attendance', 'schedule', activeScheduleId],
   enabled: computed(() => activeScheduleId.value !== null),
   queryFn: () => getScheduleAttendance(activeScheduleId.value!)
 })
+
+const isFetching = computed(() => fetchingSchedules.value || fetchingAttendance.value)
+
+async function handleRefresh() {
+  const tasks: Promise<unknown>[] = [refetchSchedules()]
+  if (activeScheduleId.value !== null) {
+    tasks.push(refetch())
+  }
+  await Promise.all(tasks)
+  toast.success('已刷新')
+}
 
 // 点名统计指标
 const stats = computed(() => {
@@ -275,6 +296,10 @@ function scheduleProgressPercent(s: ScheduleItem): number {
     <!-- 顶部仅保留页面级操作：日期切换与当日导出，不再放容易混淆课次的签到码按钮 -->
     <JPageHeader title="签到点名簿" subtitle="左侧切换当日课次，右侧直接进行点名、一键全员到课与生成该节课签到二维码">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <div class="w-40">
           <JDatePicker v-model="selectedDate" />
         </div>

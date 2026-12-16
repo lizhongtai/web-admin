@@ -1,9 +1,15 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { ApiError, clearToken, getToken, setRefreshToken, setToken, type ApiErrorKind } from '@/api/request'
-import { accountLogin, getMe, logout as logoutApi } from '@/api/auth'
+import {
+  accountLogin,
+  getMe,
+  getMyTenants,
+  logout as logoutApi,
+  switchTenant as switchTenantApi
+} from '@/api/auth'
 import { queryClient } from '@/lib/queryClient'
-import type { CurrentUser } from '@/types/api'
+import type { CurrentUser, MyTenantItem } from '@/types/api'
 
 export interface ProfileLoadError {
   kind: ApiErrorKind
@@ -14,6 +20,7 @@ export interface ProfileLoadError {
 export const useUserStore = defineStore('user', () => {
   const token = ref(getToken())
   const profile = ref<CurrentUser | null>(null)
+  const myTenants = ref<MyTenantItem[]>([])
   const profileLoaded = ref(false)
   const profileError = ref<ProfileLoadError | null>(null)
 
@@ -45,6 +52,20 @@ export const useUserStore = defineStore('user', () => {
     await loadProfile({ silent: true }).catch(() => undefined)
   }
 
+  async function loadMyTenants(options?: { silent?: boolean }) {
+    if (!token.value) {
+      myTenants.value = []
+      return []
+    }
+    try {
+      const list = await getMyTenants({ silent: options?.silent ?? true })
+      myTenants.value = Array.isArray(list) ? list : []
+      return myTenants.value
+    } catch {
+      return myTenants.value
+    }
+  }
+
   async function loadProfile(options?: { silent?: boolean }) {
     if (!token.value) return null
     profileError.value = null
@@ -52,6 +73,7 @@ export const useUserStore = defineStore('user', () => {
       const me = await getMe({ silent: options?.silent })
       profile.value = me
       profileLoaded.value = true
+      await loadMyTenants({ silent: true })
       return me
     } catch (err) {
       profileLoaded.value = false
@@ -70,6 +92,18 @@ export const useUserStore = defineStore('user', () => {
       }
       throw err
     }
+  }
+
+  async function switchTenant(tenantId: number) {
+    const result = await switchTenantApi(tenantId)
+    token.value = result.accessToken
+    setToken(result.accessToken)
+    if (result.refreshToken) {
+      setRefreshToken(result.refreshToken)
+    }
+    queryClient.clear()
+    await loadProfile({ silent: true })
+    return result
   }
 
   async function ensureProfile() {
@@ -103,6 +137,7 @@ export const useUserStore = defineStore('user', () => {
     queryClient.clear()
     token.value = ''
     profile.value = null
+    myTenants.value = []
     profileLoaded.value = false
     profileError.value = null
     welcomeInfo.value = null
@@ -111,6 +146,7 @@ export const useUserStore = defineStore('user', () => {
   return {
     token,
     profile,
+    myTenants,
     profileLoaded,
     profileError,
     welcomeInfo,
@@ -121,6 +157,8 @@ export const useUserStore = defineStore('user', () => {
     menuCodes,
     login,
     loadProfile,
+    loadMyTenants,
+    switchTenant,
     ensureProfile,
     clearProfileError,
     consumeWelcome,

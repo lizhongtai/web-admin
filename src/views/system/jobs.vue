@@ -13,11 +13,16 @@ import { getJobReport, triggerRecurringJob, type JobReport, type RecurringJobRow
 import { formatDateTimeShort } from '@/utils/date'
 import { toast } from '@/composables/useToast'
 
-const { data: report, isLoading, refetch } = useQuery<JobReport>({
+const { data: report, isLoading, isFetching, refetch } = useQuery<JobReport>({
   queryKey: ['system', 'jobs'],
   queryFn: () => getJobReport(),
   refetchInterval: 10000
 })
+
+async function handleRefresh() {
+  await refetch()
+  toast.success('已刷新')
+}
 
 const triggeringId = ref<string | null>(null)
 const pipelineTrigger = ref(0)
@@ -79,9 +84,9 @@ const runCols: TableColumn<JobRunRow>[] = [
   <div class="space-y-5">
     <JPageHeader title="定时任务中心" subtitle="监控 Hangfire 周期任务运行状态，支持一键手动触发">
       <template #actions>
-        <JButton variant="secondary" size="sm" @click="refetch()">
-          <RefreshCw class="h-3.5 w-3.5" />
-          刷新状态
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
         </JButton>
         <a href="/hangfire" target="_blank" rel="noreferrer">
           <JButton variant="soft" size="sm">

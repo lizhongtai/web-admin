@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { Search, Eye, RotateCcw } from 'lucide-vue-next'
+import { Search, Eye, RotateCcw, RefreshCw } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JInput from '@/components/ui/JInput.vue'
 import JSelect from '@/components/ui/JSelect.vue'
@@ -13,6 +13,7 @@ import JDrawer from '@/components/ui/JDrawer.vue'
 import { getOperationLogs } from '@/api/system'
 import { formatDateTimeShort } from '@/utils/date'
 import { LOG_RESULT_OPTIONS } from '@/utils/selectOptions'
+import { toast } from '@/composables/useToast'
 import type { OperationLogItem } from '@/types/api'
 
 const page = ref(1)
@@ -27,7 +28,7 @@ function resetFilters() {
   page.value = 1
 }
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['system', 'logs', page, pageSize, keyword, resultFilter],
   queryFn: () =>
     getOperationLogs({
@@ -37,6 +38,11 @@ const { data: listRes, isLoading } = useQuery({
       result: resultFilter.value === undefined ? undefined : resultFilter.value === 'true'
     })
 })
+
+async function handleRefresh() {
+  await refetch()
+  toast.success('已刷新')
+}
 
 const detailOpen = ref(false)
 const detailItem = ref<OperationLogItem | null>(null)
@@ -156,7 +162,14 @@ const columns: TableColumn<OperationLogItem>[] = [
 
 <template>
   <div class="space-y-5">
-    <JPageHeader title="操作审计日志" subtitle="全量记录关键教务写操作与变更前后数据快照" />
+    <JPageHeader title="操作审计日志" subtitle="全量记录关键教务写操作与变更前后数据快照">
+      <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
+      </template>
+    </JPageHeader>
 
     <div class="stagger-2">
       <JDataTable

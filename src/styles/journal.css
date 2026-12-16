@@ -288,6 +288,10 @@ html.dark[data-paper="amber"] {
  * 全局基础与多层丝绸光晕 × 细腻纸纹背景（彻底告别单调纯色底）
  * ============================================================================ */
 @layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
   html, body {
     margin: 0;
     padding: 0;

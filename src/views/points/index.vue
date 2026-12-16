@@ -69,7 +69,7 @@ function resetRecordFilters() {
   recPage.value = 1
 }
 
-const { data: overview, isLoading, refetch } = useQuery<PointOverview>({
+const { data: overview, isLoading, isFetching: fetchingOverview, refetch } = useQuery<PointOverview>({
   queryKey: ['points', 'overview', keyword],
   queryFn: () =>
     getPointOverview({
@@ -77,7 +77,7 @@ const { data: overview, isLoading, refetch } = useQuery<PointOverview>({
     })
 })
 
-const { data: allRecordsRes, isLoading: allRecordsLoading, refetch: refetchRecords } = useQuery<PagedPointRecords>({
+const { data: allRecordsRes, isLoading: allRecordsLoading, isFetching: fetchingRecords, refetch: refetchRecords } = useQuery<PagedPointRecords>({
   queryKey: ['points', 'records', recPage, recPageSize, recKeyword, recSourceType],
   queryFn: () =>
     getAllPointRecords({
@@ -87,6 +87,8 @@ const { data: allRecordsRes, isLoading: allRecordsLoading, refetch: refetchRecor
       sourceType: recSourceType.value ? Number(recSourceType.value) : undefined
     })
 })
+
+const isFetching = computed(() => fetchingOverview.value || fetchingRecords.value)
 
 const threshold = computed(() => overview.value?.redeemThreshold ?? 30)
 
@@ -169,9 +171,9 @@ function sourceAccentBar(type: number) {
   return 'bg-ink-3'
 }
 
-function handleRefresh() {
-  refetch()
-  refetchRecords()
+async function handleRefresh() {
+  await Promise.all([refetch(), refetchRecords()])
+  toast.success('已刷新')
 }
 
 // ── 单个学员积分明细抽屉（纯流水查看，突出哪天哪节什么课） ───────────────────────
@@ -345,6 +347,10 @@ async function submitRedeem() {
       subtitle="课后反馈自动计分（5星+1 / 4星+0.5 / 3星0 / 2星-0.5 / 1星-1），满 30 分可由学生签名兑换礼物"
     >
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JTabs
           v-model="activeTab"
           :items="[
@@ -352,10 +358,6 @@ async function submitRedeem() {
             { value: 'records', label: '全部积分明细', badge: allRecordsRes?.total || undefined }
           ]"
         />
-        <JButton variant="secondary" size="sm" @click="handleRefresh">
-          <RefreshCw class="h-3.5 w-3.5" />
-          刷新数据
-        </JButton>
       </template>
     </JPageHeader>
 

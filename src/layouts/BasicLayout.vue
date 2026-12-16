@@ -19,6 +19,7 @@ import {
   Award,
   Megaphone,
   MessageSquare,
+  Building2,
   UserCog,
   ShieldCheck,
   Clock,
@@ -30,7 +31,9 @@ import {
   User,
   Menu,
   Search,
-  X
+  X,
+  Check,
+  Loader2
 } from 'lucide-vue-next'
 import RealtimeBadge from '@/components/RealtimeBadge.vue'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
@@ -49,7 +52,7 @@ import { formatDateTimeShort } from '@/utils/date'
 import { ROLE_NAME_MAP } from '@/constants/dicts'
 import { confirmAction, toast } from '@/composables/useToast'
 import type { SideNavGroup, SideNavItem } from '@/types/nav'
-import type { MessageItem } from '@/types/api'
+import type { MessageItem, MyTenantItem } from '@/types/api'
 
 const route = useRoute()
 const router = useRouter()
@@ -61,6 +64,8 @@ const profileVisible = ref(false)
 const commandOpen = ref(false)
 const notifyOpen = ref(false)
 const userMenuOpen = ref(false)
+const tenantMenuOpen = ref(false)
+const switchingTenantId = ref<number | null>(null)
 const openGroupTitle = ref<string | null>(null)
 const unreadMessages = ref<MessageItem[]>([])
 const routeBarActive = ref(false)
@@ -89,6 +94,7 @@ function scrollToTop() {
 }
 
 const navBarRef = ref<HTMLElement | null>(null)
+const tenantMenuRef = ref<HTMLElement | null>(null)
 const notifyRef = ref<HTMLElement | null>(null)
 const userMenuRef = ref<HTMLElement | null>(null)
 
@@ -106,6 +112,7 @@ const menuIcons: Record<string, Component> = {
   TrendCharts: TrendingUp,
   Bell: Megaphone,
   ChatDotRound: MessageSquare,
+  OfficeBuilding: Building2,
   Setting: UserCog,
   Key: ShieldCheck,
   Clock,
@@ -118,7 +125,7 @@ const NAV_LAYOUT: { title: string; codes: string[] }[] = [
   { title: '教学', codes: ['schedules', 'courses', 'homework', 'attendance', 'reports', 'points'] },
   { title: '人员', codes: ['students', 'teachers', 'parents'] },
   { title: '智能', codes: ['ai.chat', 'ai.usage'] },
-  { title: '管理', codes: ['messages', 'notices', 'system.users', 'system.roles', 'system.jobs', 'system.logs'] }
+  { title: '管理', codes: ['messages', 'notices', 'system.tenants', 'system.users', 'system.roles', 'system.jobs', 'system.logs'] }
 ]
 
 const navGroups = computed<SideNavGroup[]>(() => {
@@ -179,6 +186,58 @@ const dockItems = computed<SideNavItem[]>(() => {
 
 const activeMenu = computed(() => route.path)
 const roleText = computed(() => userStore.roles.map((r) => ROLE_NAME_MAP[r] || r).join(' / '))
+const currentTenantName = computed(() => {
+  const fromProfile = userStore.profile?.tenantName?.trim()
+  if (fromProfile) return fromProfile
+  const current = userStore.myTenants.find((t) => t.isCurrent || t.tenantId === userStore.profile?.tenantId)
+  return current?.tenantName || '未分配机构'
+})
+const canSwitchTenant = computed(() => userStore.myTenants.length > 1)
+
+function toggleTenantMenu() {
+  if (!canSwitchTenant.value) return
+  tenantMenuOpen.value = !tenantMenuOpen.value
+  notifyOpen.value = false
+  userMenuOpen.value = false
+  openGroupTitle.value = null
+}
+
+async function handleSwitchTenant(item: MyTenantItem) {
+  const isCurrent = item.isCurrent || item.tenantId === userStore.profile?.tenantId
+  if (isCurrent) {
+    tenantMenuOpen.value = false
+    return
+  }
+  if (item.status !== 1) {
+    toast.warning('该机构已停用，暂不可切换进入')
+    return
+  }
+  if (switchingTenantId.value !== null) return
+
+  switchingTenantId.value = item.tenantId
+  try {
+    await userStore.switchTenant(item.tenantId)
+    tenantMenuOpen.value = false
+    toast.success(`已切换至「${item.tenantName}」`)
+
+    // 重建实时连接以绑定新机构 Token
+    try {
+      await Promise.resolve(realtimeStore.stop()).catch(() => undefined)
+      realtimeStore.start()
+    } catch {
+      // ignore realtime restart error
+    }
+
+    // 若当前页面在新机构无访问权限，则安全跳回工作台
+    const currentMenuCode = route.meta?.menuCode as string | undefined
+    const hasAccess = !currentMenuCode || userStore.isAdmin || userStore.menuCodes.includes(currentMenuCode)
+    if (!hasAccess) {
+      await router.replace('/dashboard')
+    }
+  } finally {
+    switchingTenantId.value = null
+  }
+}
 
 /* 历史打开页面标签导航栏（自动记录已访问页面，一键来回切换） */
 interface VisitedTab {
@@ -317,11 +376,13 @@ function handleGroupClick(group: SideNavGroup) {
   openGroupTitle.value = openGroupTitle.value === group.title ? null : group.title
   notifyOpen.value = false
   userMenuOpen.value = false
+  tenantMenuOpen.value = false
 }
 
 function go(path: string) {
   mobileMenuOpen.value = false
   notifyOpen.value = false
+  tenantMenuOpen.value = false
   openGroupTitle.value = null
   if (route.path !== path) router.push(path)
 }
@@ -329,6 +390,7 @@ function go(path: string) {
 async function toggleNotify() {
   notifyOpen.value = !notifyOpen.value
   userMenuOpen.value = false
+  tenantMenuOpen.value = false
   openGroupTitle.value = null
   if (notifyOpen.value) {
     try {
@@ -388,6 +450,7 @@ async function handleLogout() {
 
 function onDocClick(e: MouseEvent) {
   const target = e.target as Node
+  if (!tenantMenuRef.value?.contains(target)) tenantMenuOpen.value = false
   if (!notifyRef.value?.contains(target)) notifyOpen.value = false
   if (!userMenuRef.value?.contains(target)) userMenuOpen.value = false
   if (!navBarRef.value?.contains(target)) openGroupTitle.value = null
@@ -580,6 +643,117 @@ onBeforeUnmount(() => {
 
               <ThemeSwitcher />
 
+              <!-- 所属机构切换胶囊 -->
+              <div ref="tenantMenuRef" class="relative">
+                <button
+                  type="button"
+                  :title="canSwitchTenant ? `切换所属机构（当前：${currentTenantName}）` : `当前所属机构：${currentTenantName}`"
+                  class="btn-spring flex h-8.5 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-all duration-150"
+                  :class="[
+                    canSwitchTenant
+                      ? 'cursor-pointer border-[#c9a96e]/35 bg-white/50 text-ink shadow-xs hover:border-[#c9a96e]/65 hover:bg-white/75 dark:border-[#c9a96e]/30 dark:bg-white/10 dark:hover:bg-white/18'
+                      : 'cursor-default border-white/50 bg-white/35 text-ink-2 dark:border-white/12 dark:bg-white/8',
+                    tenantMenuOpen && 'border-accent/45 bg-white/80 text-ink ring-2 ring-accent/12 dark:bg-white/16'
+                  ]"
+                  @click="toggleTenantMenu"
+                >
+                  <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-accent">
+                    <Building2 class="h-3 w-3" />
+                  </span>
+                  <span class="hidden max-w-[116px] truncate sm:inline xl:max-w-[148px]">
+                    {{ currentTenantName }}
+                  </span>
+                  <ChevronDown
+                    v-if="canSwitchTenant"
+                    class="h-3.5 w-3.5 shrink-0 text-ink-3 transition-transform duration-200"
+                    :class="tenantMenuOpen && 'rotate-180 text-accent'"
+                  />
+                </button>
+
+                <Transition name="dialog-pop">
+                  <div
+                    v-if="tenantMenuOpen && canSwitchTenant"
+                    class="liquid-glass-popover absolute top-13 right-0 z-50 w-[308px] overflow-hidden rounded-[24px] p-2"
+                  >
+                    <div class="flex items-center justify-between border-b border-line-hair px-2.5 pt-1 pb-2">
+                      <div>
+                        <div class="text-xs font-semibold text-ink">切换所属机构</div>
+                        <div class="mt-0.5 text-[10.5px] text-ink-3">选择后将刷新当前工作台数据</div>
+                      </div>
+                      <span class="rounded-full bg-paper-elevated px-2 py-0.5 font-mono text-[10.5px] font-semibold text-ink-2">
+                        {{ userStore.myTenants.length }} 家
+                      </span>
+                    </div>
+
+                    <div class="mt-1.5 max-h-72 space-y-1 overflow-y-auto pr-0.5">
+                      <button
+                        v-for="item in userStore.myTenants"
+                        :key="item.tenantId"
+                        type="button"
+                        :disabled="item.status !== 1 || switchingTenantId !== null"
+                        class="group flex w-full items-center gap-2.5 rounded-2xl px-2.5 py-2.5 text-left transition-all duration-150"
+                        :class="[
+                          item.isCurrent || item.tenantId === userStore.profile?.tenantId
+                            ? 'lg-active-lens border border-[#c9a96e]/35 text-ink'
+                            : item.status !== 1
+                              ? 'cursor-not-allowed opacity-55'
+                              : 'cursor-pointer text-ink-2 hover:bg-white/55 hover:text-ink dark:hover:bg-white/10'
+                        ]"
+                        @click="handleSwitchTenant(item)"
+                      >
+                        <span
+                          class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl font-serif text-xs font-bold transition-colors"
+                          :class="
+                            item.isCurrent || item.tenantId === userStore.profile?.tenantId
+                              ? 'border border-[#c9a96e]/45 bg-[#181715] text-[#dfc38d]'
+                              : 'border border-line-weak bg-paper text-ink-2 group-hover:border-accent/30 group-hover:text-accent'
+                          "
+                        >
+                          {{ (item.tenantName || '机').charAt(0) }}
+                        </span>
+
+                        <div class="min-w-0 flex-1">
+                          <div class="flex items-center gap-1.5">
+                            <span class="truncate text-[13px] font-semibold text-ink">
+                              {{ item.tenantName }}
+                            </span>
+                            <span
+                              v-if="item.isCurrent || item.tenantId === userStore.profile?.tenantId"
+                              class="shrink-0 rounded-full border border-accent/25 bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold leading-none text-accent"
+                            >
+                              当前
+                            </span>
+                            <span
+                              v-else-if="item.status !== 1"
+                              class="shrink-0 rounded-full border border-line-weak bg-paper-elevated px-1.5 py-0.5 text-[10px] font-medium leading-none text-ink-3"
+                            >
+                              已停用
+                            </span>
+                          </div>
+                          <div class="mt-1 flex items-center gap-1.5 text-[11px] text-ink-3">
+                            <span class="rounded-md bg-paper-elevated/90 px-1.5 py-0.5 text-[10px] font-medium text-ink-2">
+                              {{ item.userTypeName || '成员' }}
+                            </span>
+                            <span class="truncate font-mono text-[10.5px]">{{ item.tenantCode }}</span>
+                          </div>
+                        </div>
+
+                        <div class="flex shrink-0 items-center">
+                          <Loader2
+                            v-if="switchingTenantId === item.tenantId"
+                            class="h-4 w-4 animate-spin text-accent"
+                          />
+                          <Check
+                            v-else-if="item.isCurrent || item.tenantId === userStore.profile?.tenantId"
+                            class="h-4 w-4 text-accent"
+                          />
+                        </div>
+                      </button>
+                    </div>
+                  </div>
+                </Transition>
+              </div>
+
               <!-- 通知铃铛（保留 MorphIcon） -->
               <div ref="notifyRef" class="relative">
                 <button
@@ -669,7 +843,7 @@ onBeforeUnmount(() => {
                 <button
                   type="button"
                   class="btn-spring flex cursor-pointer items-center gap-2 rounded-full border border-white/60 bg-white/45 py-0.5 pr-2.5 pl-0.5 text-xs font-medium text-ink shadow-xs transition-colors hover:bg-white/70 dark:border-white/15 dark:bg-white/10 dark:hover:bg-white/18"
-                  @click="userMenuOpen = !userMenuOpen; notifyOpen = false; openGroupTitle = null"
+                  @click="userMenuOpen = !userMenuOpen; notifyOpen = false; tenantMenuOpen = false; openGroupTitle = null"
                 >
                   <span class="flex h-7 w-7 items-center justify-center rounded-full border border-[#c9a96e]/40 bg-[#181715] font-serif text-[11px] font-bold text-[#dfc38d]">
                     {{ userStore.displayName.charAt(0) }}
@@ -846,7 +1020,7 @@ onBeforeUnmount(() => {
 
       <router-view v-slot="{ Component, route: currentRoute }">
         <Transition name="journal-page" mode="out-in" appear>
-          <component :is="Component" :key="currentRoute.path" />
+          <component :is="Component" :key="`${currentRoute.path}-${userStore.profile?.tenantId ?? 0}`" />
         </Transition>
       </router-view>
     </main>
@@ -864,7 +1038,9 @@ onBeforeUnmount(() => {
       />
     </div>
 
-    <div class="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3">
+    <div
+      class="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-3"
+    >
       <nav
         aria-label="快捷切换坞"
         class="dock-auto-panel"

@@ -13,7 +13,10 @@ import {
   Clock,
   MapPin,
   ChevronDown,
-  RotateCcw
+  RotateCcw,
+  RefreshCw,
+  BookOpen,
+  SlidersHorizontal
 } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
@@ -77,7 +80,7 @@ const teacherIdsParam = computed(() =>
   normalizedTeacherIds.value.length ? normalizedTeacherIds.value.join(',') : undefined
 )
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: computed(() => [
     'courses',
     page.value,
@@ -96,6 +99,11 @@ const { data: listRes, isLoading } = useQuery({
       teacherIds: teacherIdsParam.value
     })
 })
+
+async function handleRefresh() {
+  await refetch()
+  toast.success('已刷新')
+}
 
 const { data: studentOpts } = useQuery({
   queryKey: ['options', 'students'],
@@ -200,6 +208,13 @@ const hourlyRate = computed(() => {
   const price = Number(form.price) || 0
   if (mins <= 0 || price <= 0) return 0
   return Math.round((price / mins) * 60)
+})
+
+const courseStatusBool = computed({
+  get: () => Number(form.status) === 1,
+  set: (val: boolean) => {
+    form.status = val ? 1 : 0
+  }
 })
 
 function openCreate() {
@@ -415,6 +430,10 @@ const columns: TableColumn<CourseItem>[] = [
     >
       <template #actions>
         <div class="flex flex-wrap items-center gap-2.5">
+          <JButton v-if="activeView === 'list'" variant="secondary" :disabled="isFetching" @click="handleRefresh">
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+            刷新
+          </JButton>
           <JTabs v-model="activeView" :items="viewTabs" />
           <JButton v-if="activeView === 'list'" @click="openCreate">
             <Plus class="h-4 w-4" />
@@ -556,177 +575,215 @@ const columns: TableColumn<CourseItem>[] = [
       v-model:open="drawerOpen"
       :title="editingId ? '编辑课程方案' : '新建课程方案'"
       subtitle="实时预览课程铭牌，配置班型、主讲师资与课酬标准"
-      width="max-w-lg"
+      width="max-w-xl"
     >
-      <div class="space-y-6">
-        <!-- 动态课程铭牌预览卡（统一暖纸柔光质感，随班型柔和切换暖琥珀 / 晴空蓝） -->
+      <div class="space-y-5">
+        <!-- 顶部：深墨香槟金实时预览课程名片卡 -->
         <div
-          class="relative overflow-hidden rounded-[22px] border border-line-hair p-5 transition-colors duration-300"
-          :class="Number(form.courseType) === 1
-            ? 'bg-gradient-to-br from-[#faf3e8] via-[#f6efe6] to-[#efe7dc] dark:from-[#2b231c] dark:via-[#221f1b] dark:to-[#1c1a17]'
-            : 'bg-gradient-to-br from-[#eef6fb] via-[#f4f6f4] to-[#efeae2] dark:from-[#1a2530] dark:via-[#1e2124] dark:to-[#1b1a18]'"
+          class="relative overflow-hidden rounded-[22px] border border-[#c9a96e]/35 bg-gradient-to-br from-[#1f1c18] via-[#27221c] to-[#171512] p-5 text-[#f5efe4] shadow-[0_18px_38px_-18px_rgba(20,16,12,0.55)]"
         >
-          <div class="relative flex items-start justify-between gap-3">
+          <div
+            class="pointer-events-none absolute -top-12 -right-8 h-36 w-36 rounded-full opacity-50 blur-2xl"
+            style="background: radial-gradient(circle, rgba(223, 195, 141, 0.4), transparent 70%)"
+          />
+          <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#dfc38d]/55 to-transparent" />
+
+          <div class="relative z-10 flex items-start justify-between gap-3">
             <div class="min-w-0">
               <div class="flex flex-wrap items-center gap-2">
-                <span
-                  class="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-                  :class="Number(form.courseType) === 1
-                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                    : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'"
-                >
-                  <Sparkles class="h-3 w-3" />
+                <span class="inline-flex items-center gap-1 rounded-full border border-[#dfc38d]/30 bg-[#dfc38d]/12 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#f3dfb8]">
+                  <Sparkles class="h-3 w-3 text-[#dfc38d]" />
                   {{ Number(form.courseType) === 1 ? '一对一精讲' : '小班互动课' }}
                 </span>
-                <span v-if="form.subject.trim()" class="rounded-full bg-card/80 px-2.5 py-0.5 text-[11px] text-ink-2">
+                <span v-if="form.subject.trim()" class="rounded-full bg-white/10 px-2.5 py-0.5 text-[10.5px] text-[#e6cca0]">
                   {{ form.subject.trim() }}
                 </span>
               </div>
-              <h4 class="mt-3 truncate font-serif text-xl font-extrabold tracking-tight text-ink">
+              <h4 class="mt-2.5 truncate font-serif text-lg font-extrabold tracking-tight text-[#fbf7f0]">
                 {{ form.courseName.trim() || '未命名课程' }}
               </h4>
-              <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-2">
+              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[#b8ab96]">
                 <span>主讲 · {{ selectedTeacherName }}</span>
                 <span v-if="form.location.trim()" class="inline-flex items-center gap-1">
-                  <MapPin class="h-3 w-3 text-ink-3" /> {{ form.location.trim() }}
+                  <MapPin class="h-3 w-3 text-[#dfc38d]/80" /> {{ form.location.trim() }}
                 </span>
               </div>
             </div>
-            <JBadge :tone="Number(form.status) === 1 ? 'green' : 'neutral'" dot>
-              {{ Number(form.status) === 1 ? '正常' : '停课' }}
-            </JBadge>
+            <span
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+              :class="
+                courseStatusBool
+                  ? 'border-emerald-400/30 bg-emerald-400/12 text-emerald-300'
+                  : 'border-white/15 bg-white/10 text-white/65'
+              "
+            >
+              <span class="h-1.5 w-1.5 rounded-full" :class="courseStatusBool ? 'bg-emerald-400' : 'bg-white/50'" />
+              {{ courseStatusBool ? '正常招生' : '已停课' }}
+            </span>
           </div>
 
-          <div class="relative mt-5 grid grid-cols-3 gap-2 border-t border-line-hair pt-3.5">
+          <div class="relative z-10 mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
             <div>
-              <div class="text-[10px] tracking-wider text-ink-3">单节时长</div>
-              <div class="num-tabular mt-0.5 text-sm font-bold text-ink">
-                {{ form.durationMinutes || 0 }} <span class="text-[11px] font-normal text-ink-3">分钟</span>
+              <div class="text-[10px] tracking-wider text-[#b8ab96]">单节时长</div>
+              <div class="num-tabular mt-0.5 text-sm font-bold text-[#fbf7f0]">
+                {{ form.durationMinutes || 0 }} <span class="text-[11px] font-normal text-[#b8ab96]">分钟</span>
               </div>
             </div>
             <div>
-              <div class="text-[10px] tracking-wider text-ink-3">课时单价</div>
-              <div class="num-tabular mt-0.5 text-sm font-bold text-accent">
-                ¥{{ form.price || 0 }} <span class="text-[11px] font-normal text-ink-3">/ 节</span>
+              <div class="text-[10px] tracking-wider text-[#b8ab96]">课时单价</div>
+              <div class="num-tabular mt-0.5 text-sm font-bold text-[#e6cca0]">
+                ¥{{ form.price || 0 }} <span class="text-[11px] font-normal text-[#b8ab96]">/ 节</span>
               </div>
             </div>
             <div>
-              <div class="text-[10px] tracking-wider text-ink-3">折合时薪</div>
-              <div class="num-tabular mt-0.5 text-sm font-bold text-ink">
-                {{ hourlyRate ? `¥${hourlyRate}` : '—' }} <span v-if="hourlyRate" class="text-[11px] font-normal text-ink-3">/ h</span>
+              <div class="text-[10px] tracking-wider text-[#b8ab96]">折合时薪</div>
+              <div class="num-tabular mt-0.5 text-sm font-bold text-[#fbf7f0]">
+                {{ hourlyRate ? `¥${hourlyRate}` : '—' }} <span v-if="hourlyRate" class="text-[11px] font-normal text-[#b8ab96]">/ h</span>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 课程定位 -->
-        <section class="space-y-4">
-          <div class="sheet-section-head">课程定位</div>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-            <div class="sm:col-span-2">
-              <JFormField label="课程名称" required>
-                <JInput v-model="form.courseName" placeholder="如：少儿钢琴启蒙 · 进阶班" />
+        <!-- 分组卡片 1：课程定位 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <BookOpen class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">课程定位</h4>
+              <p class="text-[11px] text-ink-3">设定课程名称、所属学科与教学班型模式</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div class="sm:col-span-2">
+                <JFormField label="课程名称" required>
+                  <JInput v-model="form.courseName" placeholder="如：少儿钢琴启蒙 · 进阶班" />
+                </JFormField>
+              </div>
+              <JFormField label="所属科目">
+                <JInput v-model="form.subject" placeholder="如：音乐 / 数学" />
               </JFormField>
             </div>
-            <JFormField label="所属科目">
-              <JInput v-model="form.subject" placeholder="如：音乐 / 数学" />
-            </JFormField>
-          </div>
 
-          <JFormField label="授课班型">
-            <div class="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                class="group relative flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-200"
-                :class="Number(form.courseType) === 1
-                  ? 'border-amber-500/55 bg-amber-500/10 shadow-[0_6px_18px_-8px_rgba(217,119,6,0.28)] dark:bg-amber-500/15'
-                  : 'border-line-weak/90 bg-paper/45 hover:border-line hover:bg-paper/75'"
-                @click="form.courseType = 1"
-              >
-                <div class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
-                  :class="Number(form.courseType) === 1 ? 'border-amber-500 bg-amber-500' : 'border-line'">
-                  <span v-if="Number(form.courseType) === 1" class="h-1.5 w-1.5 rounded-full bg-white" />
-                </div>
-                <div>
-                  <div class="text-xs font-bold" :class="Number(form.courseType) === 1 ? 'text-amber-700 dark:text-amber-300' : 'text-ink'">一对一课程</div>
-                  <div class="mt-0.5 text-[11px] text-ink-3">专属进度，定制化辅导</div>
-                </div>
-              </button>
-              <button
-                type="button"
-                class="group relative flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-200"
-                :class="Number(form.courseType) === 2
-                  ? 'border-sky-500/55 bg-sky-500/10 shadow-[0_6px_18px_-8px_rgba(14,165,233,0.28)] dark:bg-sky-500/15'
-                  : 'border-line-weak/90 bg-paper/45 hover:border-line hover:bg-paper/75'"
-                @click="form.courseType = 2"
-              >
-                <div class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
-                  :class="Number(form.courseType) === 2 ? 'border-sky-500 bg-sky-500' : 'border-line'">
-                  <span v-if="Number(form.courseType) === 2" class="h-1.5 w-1.5 rounded-full bg-white" />
-                </div>
-                <div>
-                  <div class="text-xs font-bold" :class="Number(form.courseType) === 2 ? 'text-sky-700 dark:text-sky-300' : 'text-ink'">小班互动课</div>
-                  <div class="mt-0.5 text-[11px] text-ink-3">多人同行，课堂氛围活跃</div>
-                </div>
-              </button>
-            </div>
-          </JFormField>
-        </section>
-
-        <!-- 师资与课酬 -->
-        <section class="space-y-4">
-          <div class="sheet-section-head">师资与课酬</div>
-          <JFormField
-            v-if="userStore.isAdmin"
-            label="授课老师（支持绑定多位，首位为主讲）"
-            :required="!editingId"
-          >
-            <JAvatarStackPicker v-model="form.teacherIds" :options="teacherPickerOptions" empty-text="未选择授课老师" search-placeholder="搜索老师姓名或工号…" />
-          </JFormField>
-          <div class="grid grid-cols-2 gap-4">
-            <JFormField label="单节时长" hint="分钟">
-              <JInput v-model="form.durationMinutes" type="number" placeholder="60" />
-            </JFormField>
-            <JFormField label="课时单价" hint="元 / 节">
-              <JInput v-model="form.price" type="number" placeholder="200" />
-            </JFormField>
-          </div>
-        </section>
-
-        <!-- 场所与状态 -->
-        <section class="space-y-4">
-          <div class="sheet-section-head">场所与状态</div>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <JFormField label="默认教室 / 地点">
-              <JInput v-model="form.location" placeholder="如：302 琴房 / 线上会议室" />
-            </JFormField>
-            <JFormField label="课程状态">
-              <div class="seg-track grid-cols-2">
+            <JFormField label="授课班型">
+              <div class="grid grid-cols-2 gap-3">
                 <button
                   type="button"
-                  class="seg-item"
-                  :class="{ 'is-active': Number(form.status) === 1 }"
-                  @click="form.status = 1"
+                  class="group relative flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-200"
+                  :class="Number(form.courseType) === 1
+                    ? 'border-amber-500/55 bg-amber-500/10 shadow-[0_6px_18px_-8px_rgba(217,119,6,0.28)] dark:bg-amber-500/15'
+                    : 'border-line-weak/90 bg-card/80 hover:border-line hover:bg-card'"
+                  @click="form.courseType = 1"
                 >
-                  正常招生
+                  <div class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
+                    :class="Number(form.courseType) === 1 ? 'border-amber-500 bg-amber-500' : 'border-line'">
+                    <span v-if="Number(form.courseType) === 1" class="h-1.5 w-1.5 rounded-full bg-white" />
+                  </div>
+                  <div>
+                    <div class="text-xs font-bold" :class="Number(form.courseType) === 1 ? 'text-amber-700 dark:text-amber-300' : 'text-ink'">一对一课程</div>
+                    <div class="mt-0.5 text-[11px] text-ink-3">专属进度，定制化辅导</div>
+                  </div>
                 </button>
                 <button
                   type="button"
-                  class="seg-item"
-                  :class="{ 'is-active': Number(form.status) === 0 }"
-                  @click="form.status = 0"
+                  class="group relative flex cursor-pointer items-start gap-3 rounded-2xl border p-3.5 text-left transition-all duration-200"
+                  :class="Number(form.courseType) === 2
+                    ? 'border-sky-500/55 bg-sky-500/10 shadow-[0_6px_18px_-8px_rgba(14,165,233,0.28)] dark:bg-sky-500/15'
+                    : 'border-line-weak/90 bg-card/80 hover:border-line hover:bg-card'"
+                  @click="form.courseType = 2"
                 >
-                  暂停开课
+                  <div class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
+                    :class="Number(form.courseType) === 2 ? 'border-sky-500 bg-sky-500' : 'border-line'">
+                    <span v-if="Number(form.courseType) === 2" class="h-1.5 w-1.5 rounded-full bg-white" />
+                  </div>
+                  <div>
+                    <div class="text-xs font-bold" :class="Number(form.courseType) === 2 ? 'text-sky-700 dark:text-sky-300' : 'text-ink'">小班互动课</div>
+                    <div class="mt-0.5 text-[11px] text-ink-3">多人同行，课堂氛围活跃</div>
+                  </div>
                 </button>
               </div>
             </JFormField>
           </div>
-        </section>
+        </div>
+
+        <!-- 分组卡片 2：师资与课酬 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <Users class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">师资与课酬标准</h4>
+              <p class="text-[11px] text-ink-3">绑定主讲授课老师，配置单节课时长度与单价</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <JFormField
+              v-if="userStore.isAdmin"
+              label="授课老师（支持绑定多位，首位为主讲）"
+              :required="!editingId"
+            >
+              <JAvatarStackPicker v-model="form.teacherIds" :options="teacherPickerOptions" empty-text="未选择授课老师" search-placeholder="搜索老师姓名或工号…" />
+            </JFormField>
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <JFormField label="单节时长" hint="分钟">
+                <JInput v-model="form.durationMinutes" type="number" placeholder="60" />
+              </JFormField>
+              <JFormField label="课时单价" hint="元 / 节">
+                <JInput v-model="form.price" type="number" placeholder="200" />
+              </JFormField>
+            </div>
+          </div>
+        </div>
+
+        <!-- 分组卡片 3：场所与启停状态 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <SlidersHorizontal class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">场所与开课状态</h4>
+              <p class="text-[11px] text-ink-3">配置默认上课教室并控制课程是否开放招生与排课</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <JFormField label="默认教室 / 地点">
+              <JInput v-model="form.location" placeholder="如：302 琴房 / 线上会议室" />
+            </JFormField>
+
+            <JFormField label="开课状态">
+              <div class="flex items-center justify-between gap-3 rounded-2xl border border-line-weak bg-card/85 px-4 py-2.5">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-ink">
+                    {{ courseStatusBool ? '正常招生与排课' : '暂停开课' }}
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-ink-3">
+                    {{ courseStatusBool ? '允许继续加入新学员并在课表中安排新课次' : '停课后该课程不再开放新排课与新招生' }}
+                  </div>
+                </div>
+                <JSwitch v-model="courseStatusBool" />
+              </div>
+            </JFormField>
+          </div>
+        </div>
       </div>
 
       <template #footer>
-        <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
-        <JButton :loading="saving" @click="submit">{{ editingId ? '保存课程修改' : '确认创建课程' }}</JButton>
+        <div class="flex w-full items-center justify-between gap-3">
+          <span class="hidden text-[11.5px] text-ink-3 sm:inline">
+            {{ editingId ? '修改后将同步更新课程目录与课酬统计' : '创建后可点击「学员」为课程批量入班并开户' }}
+          </span>
+          <div class="ml-auto flex items-center gap-2">
+            <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
+            <JButton :loading="saving" @click="submit">{{ editingId ? '保存课程修改' : '确认创建课程' }}</JButton>
+          </div>
+        </div>
       </template>
     </JDrawer>
 

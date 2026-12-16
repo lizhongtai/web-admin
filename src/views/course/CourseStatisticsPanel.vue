@@ -12,6 +12,7 @@ import {
   BookOpen,
   Users,
   RotateCcw,
+  RefreshCw,
   AlertTriangle,
   X
 } from 'lucide-vue-next'
@@ -27,6 +28,7 @@ import { getCourseStatistics, type CourseStatDay } from '@/api/course'
 import { getTeacherOptions } from '@/api/teacher'
 import { useUserStore } from '@/stores/user'
 import { toTeacherSelectOptions, genderAvatarTone, genderBadgeText, genderBadgeTone } from '@/utils/selectOptions'
+import { toast } from '@/composables/useToast'
 
 type RangePreset = 'thisMonth' | 'lastMonth' | 'midMonth' | 'last30' | 'custom'
 
@@ -98,6 +100,11 @@ const { data: stats, isLoading, isFetching, isError, error, refetch } = useQuery
       teacherIds: teacherIdsParam.value
     })
 })
+
+async function handleRefresh() {
+  await refetch()
+  toast.success('已刷新')
+}
 
 function applyPreset(preset: RangePreset) {
   activePreset.value = preset
@@ -391,6 +398,10 @@ function lessonStatusMeta(status: number): { label: string; tone: 'green' | 'yel
           >
             <RotateCcw class="h-3.5 w-3.5" />
             重置
+          </JButton>
+          <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+            刷新
           </JButton>
         </div>
       </div>

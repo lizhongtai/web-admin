@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Plus, Search, Pencil, Trash2, RotateCcw } from 'lucide-vue-next'
+import { Plus, Search, Pencil, Trash2, RotateCcw, RefreshCw, Sparkles, User, GraduationCap } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
 import JInput from '@/components/ui/JInput.vue'
@@ -11,6 +11,7 @@ import JAvatarCard from '@/components/ui/JAvatarCard.vue'
 import JDataTable, { type TableColumn } from '@/components/ui/JDataTable.vue'
 import JDrawer from '@/components/ui/JDrawer.vue'
 import JFormField from '@/components/ui/JFormField.vue'
+import JSwitch from '@/components/ui/JSwitch.vue'
 import JCopyButton from '@/components/ui/JCopyButton.vue'
 import { getStudents, createStudent, updateStudent, deleteStudent } from '@/api/student'
 import { getParents, type ParentBoundStudent } from '@/api/parent'
@@ -34,7 +35,7 @@ function resetFilters() {
   page.value = 1
 }
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['students', page, pageSize, keyword, statusFilter],
   queryFn: () =>
     getStudents({
@@ -48,12 +49,19 @@ const { data: listRes, isLoading } = useQuery({
 
 // 仅在拥有家长管理权限时才拉取家长绑定关系作为双保险，避免无权限账号触发 403
 const canQueryParents = computed(() => userStore.isAdmin || userStore.menuCodes.includes('parents'))
-const { data: parentsRes } = useQuery({
+const { data: parentsRes, refetch: refetchParents } = useQuery({
   queryKey: ['parents', 'student-roster-lookup'],
   queryFn: () => getParents({ page: 1, pageSize: 200 }),
   enabled: canQueryParents,
   staleTime: 60_000
 })
+
+async function handleRefresh() {
+  const tasks: Promise<unknown>[] = [refetch()]
+  if (canQueryParents.value) tasks.push(refetchParents())
+  await Promise.all(tasks)
+  toast.success('已刷新')
+}
 
 type LookupParentInfo = {
   parentId: number
@@ -108,6 +116,13 @@ const form = reactive({
   status: 1
 })
 
+const studentStatusBool = computed({
+  get: () => Number(form.status) === 1,
+  set: (val: boolean) => {
+    form.status = val ? 1 : 0
+  }
+})
+
 function openCreate() {
   editingId.value = null
   form.realName = ''
@@ -135,11 +150,16 @@ async function submit() {
     toast.warning('请填写学生姓名')
     return
   }
+  const mobile = form.mobile.trim()
+  if (mobile && !/^1\d{10}$/.test(mobile)) {
+    toast.warning('请输入正确的 11 位手机号')
+    return
+  }
   saving.value = true
   try {
     const payload = {
       realName: form.realName.trim(),
-      mobile: form.mobile.trim() || undefined,
+      mobile: mobile || undefined,
       gender: Number(form.gender),
       schoolName: form.schoolName.trim() || undefined,
       grade: form.grade.trim() || undefined,
@@ -159,6 +179,7 @@ async function submit() {
     queryClient.invalidateQueries({ queryKey: ['course-statistics'] })
     queryClient.invalidateQueries({ queryKey: ['dashboard'] })
     queryClient.invalidateQueries({ queryKey: ['parents'] })
+    queryClient.invalidateQueries({ queryKey: ['system', 'users'] })
   } finally {
     saving.value = false
   }
@@ -180,6 +201,7 @@ async function handleDelete(row: StudentItem) {
   queryClient.invalidateQueries({ queryKey: ['course-statistics'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
   queryClient.invalidateQueries({ queryKey: ['parents'] })
+  queryClient.invalidateQueries({ queryKey: ['system', 'users'] })
 }
 
 function getRowParentChips(row: StudentItem) {
@@ -268,6 +290,10 @@ const columns: TableColumn<StudentItem>[] = [
       :tag="listRes?.total !== undefined ? `${listRes.total} 位学员` : undefined"
     >
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JButton @click="openCreate">
           <Plus class="h-4 w-4" />
           新增学生
@@ -422,50 +448,76 @@ const columns: TableColumn<StudentItem>[] = [
       v-model:open="drawerOpen"
       :title="editingId ? '编辑学生档案' : '新增学生档案'"
       subtitle="维护学员基础身份、就读背景与在读状态"
-      width="max-w-lg"
+      width="max-w-xl"
     >
-      <div class="space-y-6">
-        <!-- 柔光学员名片预览（无厚重边框） -->
+      <div class="space-y-5">
+        <!-- 顶部：深墨香槟金实时预览学生名片卡 -->
         <div
-          class="relative overflow-hidden rounded-[22px] p-5 transition-colors duration-300"
-          :class="Number(form.gender) === 2
-            ? 'border border-line-hair bg-gradient-to-br from-[#fdf2f4] via-[#faf4ee] to-[#f4ece4] dark:from-[#2c1f24] dark:via-[#221e1c] dark:to-[#1d1b19]'
-            : 'border border-line-hair bg-gradient-to-br from-[#eef6fb] via-[#f4f6f4] to-[#efeae2] dark:from-[#1a2530] dark:via-[#1e2124] dark:to-[#1b1a18]'"
+          class="relative overflow-hidden rounded-[22px] border border-[#c9a96e]/35 bg-gradient-to-br from-[#1f1c18] via-[#27221c] to-[#171512] p-5 text-[#f5efe4] shadow-[0_18px_38px_-18px_rgba(20,16,12,0.55)]"
         >
-          <div class="flex items-center gap-4">
-            <div
-              class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-xl font-extrabold shadow-sm transition-colors duration-300"
-              :class="Number(form.gender) === 2
-                ? 'bg-gradient-to-br from-rose-500 to-rose-400 text-white'
-                : 'bg-gradient-to-br from-sky-600 to-sky-500 text-white'"
+          <div
+            class="pointer-events-none absolute -top-12 -right-8 h-36 w-36 rounded-full opacity-50 blur-2xl"
+            style="background: radial-gradient(circle, rgba(223, 195, 141, 0.4), transparent 70%)"
+          />
+          <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#dfc38d]/55 to-transparent" />
+
+          <div class="relative z-10 flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#dfc38d]/45 bg-[#2a241d] font-serif text-lg font-extrabold text-[#e6cca0]"
+              >
+                {{ (form.realName.trim() || '学').charAt(0) }}
+              </div>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#cbb794]/80 uppercase">
+                  <Sparkles class="h-3 w-3 text-[#dfc38d]" />
+                  <span>STUDENT PROFILE</span>
+                </div>
+                <div class="mt-0.5 flex flex-wrap items-center gap-2">
+                  <span class="truncate font-serif text-base font-bold text-[#fbf7f0]">
+                    {{ form.realName.trim() || '未命名学员' }}
+                  </span>
+                  <span class="rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium text-[#e6cca0]">
+                    {{ Number(form.gender) === 2 ? '女生' : '男生' }}
+                  </span>
+                </div>
+                <div class="mt-1 truncate text-[11px] text-[#b8ab96]">
+                  {{ [form.grade.trim(), form.schoolName.trim()].filter(Boolean).join(' · ') || '暂未填写学校与年级' }}
+                </div>
+              </div>
+            </div>
+
+            <span
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+              :class="
+                studentStatusBool
+                  ? 'border-emerald-400/30 bg-emerald-400/12 text-emerald-300'
+                  : 'border-white/15 bg-white/10 text-white/65'
+              "
             >
-              {{ (form.realName.trim() || '学').charAt(0) }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="truncate font-serif text-lg font-extrabold text-ink">
-                  {{ form.realName.trim() || '未命名学员' }}
-                </span>
-                <JBadge :tone="Number(form.status) === 1 ? 'green' : 'neutral'" dot>
-                  {{ Number(form.status) === 1 ? '在读' : '停读' }}
-                </JBadge>
-              </div>
-              <div class="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-ink-2">
-                <span>{{ Number(form.gender) === 2 ? '女生' : '男生' }}</span>
-                <span class="text-ink-3">·</span>
-                <span>{{ [form.grade.trim(), form.schoolName.trim()].filter(Boolean).join(' · ') || '暂未填写学校与年级' }}</span>
-              </div>
-            </div>
+              <span class="h-1.5 w-1.5 rounded-full" :class="studentStatusBool ? 'bg-emerald-400' : 'bg-white/50'" />
+              {{ studentStatusBool ? '在读中' : '已停读' }}
+            </span>
           </div>
         </div>
 
-        <!-- 基础身份 -->
-        <section class="space-y-4">
-          <div class="sheet-section-head">基础身份</div>
-          <JFormField label="学生姓名" required>
-            <JInput v-model="form.realName" placeholder="请输入学生真实姓名" />
-          </JFormField>
-          <div class="grid grid-cols-2 gap-4">
+        <!-- 分组卡片 1：基础身份 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <User class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">学员基础身份</h4>
+              <p class="text-[11px] text-ink-3">维护学员姓名、性别与当前在读/停课状态</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <JFormField label="学生姓名" required>
+              <JInput v-model="form.realName" placeholder="请输入学生真实姓名" />
+            </JFormField>
+
             <JFormField label="性别">
               <div class="seg-track grid-cols-2">
                 <button
@@ -488,35 +540,61 @@ const columns: TableColumn<StudentItem>[] = [
                 </button>
               </div>
             </JFormField>
+
             <JFormField label="在读状态">
-              <div class="seg-track grid-cols-2">
-                <button type="button" class="seg-item" :class="{ 'is-active': Number(form.status) === 1 }" @click="form.status = 1">在读</button>
-                <button type="button" class="seg-item" :class="{ 'is-active': Number(form.status) === 0 }" @click="form.status = 0">停读</button>
+              <div class="flex items-center justify-between gap-3 rounded-2xl border border-line-weak bg-card/85 px-4 py-2.5">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-ink">
+                    {{ studentStatusBool ? '正常在读' : '已停读 / 休学' }}
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-ink-3">
+                    {{ studentStatusBool ? '可正常加入课程班籍、排课考勤与课时扣减' : '停读后将暂停该学员的日常排课提醒' }}
+                  </div>
+                </div>
+                <JSwitch v-model="studentStatusBool" />
               </div>
             </JFormField>
           </div>
-        </section>
+        </div>
 
-        <!-- 就读背景 -->
-        <section class="space-y-4">
-          <div class="sheet-section-head">就读背景与联系</div>
-          <div class="grid grid-cols-2 gap-4">
-            <JFormField label="年级">
-              <JInput v-model="form.grade" placeholder="如：五年级" />
-            </JFormField>
-            <JFormField label="就读学校">
-              <JInput v-model="form.schoolName" placeholder="如：实验小学" />
+        <!-- 分组卡片 2：就读背景与联系 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <GraduationCap class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">就读背景与联系</h4>
+              <p class="text-[11px] text-ink-3">便于排课分组、课堂反馈与课前提醒触达</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <JFormField label="年级">
+                <JInput v-model="form.grade" placeholder="如：五年级" />
+              </JFormField>
+              <JFormField label="就读学校">
+                <JInput v-model="form.schoolName" placeholder="如：实验小学" />
+              </JFormField>
+            </div>
+            <JFormField label="联系电话" hint="选填">
+              <JInput v-model="form.mobile" placeholder="可用于学员账号登录或课前提醒" />
             </JFormField>
           </div>
-          <JFormField label="联系电话" hint="选填">
-            <JInput v-model="form.mobile" placeholder="可用于学员账号登录或课前提醒" />
-          </JFormField>
-        </section>
+        </div>
       </div>
 
       <template #footer>
-        <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
-        <JButton :loading="saving" @click="submit">{{ editingId ? '保存修改' : '确认建档' }}</JButton>
+        <div class="flex w-full items-center justify-between gap-3">
+          <span class="hidden text-[11.5px] text-ink-3 sm:inline">
+            {{ editingId ? '修改保存后立即同步名册与课程班籍' : '建档后可前往课程目录为学员开通课时' }}
+          </span>
+          <div class="ml-auto flex items-center gap-2">
+            <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
+            <JButton :loading="saving" @click="submit">{{ editingId ? '保存修改' : '确认建档' }}</JButton>
+          </div>
+        </div>
       </template>
     </JDrawer>
   </div>

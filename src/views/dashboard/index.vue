@@ -10,7 +10,8 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Megaphone,
-  ChevronRight
+  ChevronRight,
+  RefreshCw
 } from 'lucide-vue-next'
 import InkDeskCorner from '@/components/InkDeskCorner.vue'
 import JButton from '@/components/ui/JButton.vue'
@@ -24,6 +25,7 @@ import { useUserStore } from '@/stores/user'
 import { useThemeStore } from '@/stores/theme'
 import { formatTimeRange } from '@/utils/date'
 import { getScheduleStatus } from '@/constants/dicts'
+import { toast } from '@/composables/useToast'
 import type { AdminDashboard, ScheduleItem } from '@/types/api'
 
 const router = useRouter()
@@ -47,7 +49,12 @@ const todayLabel = computed(() => {
 
 const isAdmin = computed(() => userStore.isAdmin)
 
-const { data: summary, isLoading: loadingSummary } = useQuery<AdminDashboard>({
+const {
+  data: summary,
+  isLoading: loadingSummary,
+  isFetching: fetchingSummary,
+  refetch: refetchSummary
+} = useQuery<AdminDashboard>({
   queryKey: ['dashboard', 'summary', isAdmin],
   enabled: computed(() => !!userStore.profile),
   queryFn: async () => {
@@ -76,10 +83,22 @@ const { data: summary, isLoading: loadingSummary } = useQuery<AdminDashboard>({
   }
 })
 
-const { data: todayScheduleRes, isLoading: loadingToday } = useQuery({
+const {
+  data: todayScheduleRes,
+  isLoading: loadingToday,
+  isFetching: fetchingToday,
+  refetch: refetchToday
+} = useQuery({
   queryKey: ['schedules', 'today'],
   queryFn: () => getTodaySchedules()
 })
+
+const isFetching = computed(() => fetchingSummary.value || fetchingToday.value)
+
+async function handleRefresh() {
+  await Promise.all([refetchSummary(), refetchToday()])
+  toast.success('已刷新')
+}
 
 const todayClasses = computed<ScheduleItem[]>(
   () => summary.value?.todaySchedules ?? todayScheduleRes.value ?? []
@@ -237,6 +256,10 @@ const chartOption = computed(() => {
         </div>
 
         <div class="flex flex-wrap items-center gap-3">
+          <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+            <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+            刷新
+          </JButton>
           <JButton @click="router.push('/schedules')">
             <CalendarDays class="h-4 w-4" />
             打开今日课表

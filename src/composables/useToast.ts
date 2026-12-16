@@ -46,11 +46,13 @@ export const confirmState = ref<{
   resolve: null
 })
 
+const fallbackTimers = new Map<number, number>()
+
 function calcDuration(type: ToastType, message: string, custom?: number) {
   if (typeof custom === 'number' && custom > 0) return custom
-  const base = type === 'error' ? 4400 : 3400
-  const extra = Math.max(0, (message || '').length - 18) * 70
-  return Math.min(7200, base + extra)
+  const base = type === 'error' ? 2900 : 2600
+  const extra = Math.max(0, (message || '').length - 12) * 35
+  return Math.min(3200, base + extra)
 }
 
 function push(type: ToastType, message: string, duration?: number) {
@@ -58,10 +60,18 @@ function push(type: ToastType, message: string, duration?: number) {
   const resolvedDuration = calcDuration(type, message, duration)
   const id = seq++
   toasts.push({ id, type, message, duration: resolvedDuration })
-  window.setTimeout(() => removeToast(id), resolvedDuration)
+  // 疾冲 Toast 由 DashToastCanvas 播完「停留 → 弹簧缩小 + 中心冒烟」后主动回调 dismiss；
+  // 此处仅保留宽松兜底定时器（入场 + 停留 + 收起 + 余量），防止标签页后台休眠导致永不卸载
+  const timer = window.setTimeout(() => removeToast(id), resolvedDuration + 3800)
+  fallbackTimers.set(id, timer)
 }
 
 export function removeToast(id: number) {
+  const timer = fallbackTimers.get(id)
+  if (timer !== undefined) {
+    window.clearTimeout(timer)
+    fallbackTimers.delete(id)
+  }
   const idx = toasts.findIndex((t) => t.id === id)
   if (idx !== -1) toasts.splice(idx, 1)
 }

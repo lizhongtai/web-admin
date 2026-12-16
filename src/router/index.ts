@@ -133,6 +133,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: '消息中心', icon: 'ChatDotRound', menuCode: 'messages' }
       },
       {
+        path: 'system/tenants',
+        name: 'SystemTenants',
+        component: () => import('@/views/system/tenant.vue'),
+        meta: { title: '机构管理', icon: 'OfficeBuilding', menuCode: 'system.tenants' }
+      },
+      {
         path: 'system/users',
         name: 'SystemUsers',
         component: () => import('@/views/system/user.vue'),

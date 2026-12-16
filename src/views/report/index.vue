@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Sparkles, TrendingUp, BrainCircuit } from 'lucide-vue-next'
+import { Sparkles, TrendingUp, BrainCircuit, RefreshCw } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JCard from '@/components/ui/JCard.vue'
 import JTabs from '@/components/ui/JTabs.vue'
@@ -74,35 +74,79 @@ watch(
   { immediate: true }
 )
 
-const { data: studentReport, isLoading: loadingStudent, refetch: refetchStudent } = useQuery({
+const {
+  data: studentReport,
+  isLoading: loadingStudent,
+  isFetching: fetchingStudent,
+  refetch: refetchStudent
+} = useQuery({
   queryKey: ['reports', 'student', studentId],
   enabled: computed(() => tab.value === 'student' && Boolean(studentId.value)),
   queryFn: () => getStudentReport(Number(studentId.value))
 })
 
-const { data: studentKnowledge } = useQuery({
+const {
+  data: studentKnowledge,
+  isFetching: fetchingKnowledge,
+  refetch: refetchKnowledge
+} = useQuery({
   queryKey: ['reports', 'student-knowledge', studentId],
   enabled: computed(() => tab.value === 'student' && Boolean(studentId.value)),
   queryFn: () => getStudentKnowledge(Number(studentId.value))
 })
 
-const { data: teacherReport, isLoading: loadingTeacher } = useQuery({
+const {
+  data: teacherReport,
+  isLoading: loadingTeacher,
+  isFetching: fetchingTeacher,
+  refetch: refetchTeacher
+} = useQuery({
   queryKey: ['reports', 'teacher', teacherId],
   enabled: computed(() => tab.value === 'teacher' && Boolean(teacherId.value)),
   queryFn: () => getTeacherReport(Number(teacherId.value))
 })
 
-const { data: teacherStudents } = useQuery({
+const {
+  data: teacherStudents,
+  isFetching: fetchingTeacherStudents,
+  refetch: refetchTeacherStudents
+} = useQuery({
   queryKey: ['reports', 'teacher-students', teacherId],
   enabled: computed(() => tab.value === 'teacher' && Boolean(teacherId.value)),
   queryFn: () => getTeacherStudents(Number(teacherId.value))
 })
 
-const { data: tenantReport, isLoading: loadingTenant } = useQuery({
+const {
+  data: tenantReport,
+  isLoading: loadingTenant,
+  isFetching: fetchingTenant,
+  refetch: refetchTenant
+} = useQuery({
   queryKey: ['reports', 'tenant'],
   enabled: computed(() => tab.value === 'tenant'),
   queryFn: () => getTenantReport()
 })
+
+const isFetching = computed(() => {
+  if (tab.value === 'student') return fetchingStudent.value || fetchingKnowledge.value
+  if (tab.value === 'teacher') return fetchingTeacher.value || fetchingTeacherStudents.value
+  return fetchingTenant.value
+})
+
+async function handleRefresh() {
+  if (tab.value === 'student') {
+    if (studentId.value) {
+      await Promise.all([refetchStudent(), refetchKnowledge()])
+    }
+  } else if (tab.value === 'teacher') {
+    if (teacherId.value) {
+      await Promise.all([refetchTeacher(), refetchTeacherStudents()])
+    }
+  } else {
+    await refetchTenant()
+  }
+  toast.success('已刷新')
+}
 
 async function handleGenerate() {
   if (!studentId.value) return
@@ -362,6 +406,10 @@ const trendOption = computed(() => {
   <div class="space-y-5">
     <JPageHeader title="学习成长报告" subtitle="按学员、教师、机构三维度统计出勤率、作业表现与知识掌握度">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JTabs
           v-model="tab"
           :items="[

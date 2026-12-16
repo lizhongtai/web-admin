@@ -137,12 +137,93 @@ export async function refreshAccessToken(): Promise<string | null> {
   return refreshPromise
 }
 
-function classifyHttpError(error: any, status?: number, body?: ApiResult<unknown>): { kind: ApiErrorKind; message: string } {
+/** 从后端响应体中尽可能提取真实业务/框架报错文案（绝不用泛化提示覆盖） */
+export function extractServerMessage(body: unknown): string {
+  if (body == null) return ''
+
+  if (typeof body === 'string') {
+    const trimmed = body.trim()
+    if (trimmed && !trimmed.startsWith('<')) {
+      return trimmed.slice(0, 200)
+    }
+    return ''
+  }
+
+  if (typeof body === 'object') {
+    const record = body as Record<string, unknown>
+
+    // 1. 优先提取 message / msg
+    for (const key of ['message', 'msg'] as const) {
+      const val = record[key]
+      if (typeof val === 'string' && val.trim()) {
+        return val.trim()
+      }
+    }
+
+    // 2. 支持 ASP.NET Core ValidationProblemDetails 的 errors 字段
+    if (record.errors && typeof record.errors === 'object') {
+      const parts: string[] = []
+      const errorsVal = record.errors
+      if (Array.isArray(errorsVal)) {
+        for (const item of errorsVal) {
+          if (typeof item === 'string' && item.trim()) {
+            parts.push(item.trim())
+          }
+        }
+      } else {
+        for (const val of Object.values(errorsVal as Record<string, unknown>)) {
+          if (typeof val === 'string' && val.trim()) {
+            parts.push(val.trim())
+          } else if (Array.isArray(val)) {
+            for (const item of val) {
+              if (typeof item === 'string' && item.trim()) {
+                parts.push(item.trim())
+              }
+            }
+          }
+        }
+      }
+      if (parts.length > 0) {
+        return parts.join('；')
+      }
+    }
+
+    // 3. 其次提取 detail / title
+    for (const key of ['detail', 'title'] as const) {
+      const val = record[key]
+      if (typeof val === 'string' && val.trim()) {
+        return val.trim()
+      }
+    }
+  }
+
+  return ''
+}
+
+function getBodyCode(body: unknown): number | undefined {
+  if (body && typeof body === 'object' && 'code' in body) {
+    const c = (body as Record<string, unknown>).code
+    return typeof c === 'number' ? c : undefined
+  }
+  return undefined
+}
+
+function classifyHttpError(error: any, status?: number, body?: unknown): { kind: ApiErrorKind; message: string } {
+  const serverMsg = extractServerMessage(body)
   const isStructured = Boolean(body && typeof body === 'object' && 'code' in body)
   const rawCode = String(error?.code || '')
   const rawMsg = String(error?.message || '')
 
-  // 1. 网络断开 / 超时 / 后端未启动（Vite 代理在后端未启动时通常会返回无 JSON 体的 500 或 502/503/504）
+  // 1. 只要后端返回了真实错误文本，无论状态码是 400 / 401 / 403 / 404 / 500，一律优先透传显示
+  if (serverMsg) {
+    if (status === 401) return { kind: 'auth', message: serverMsg }
+    if (status === 403) return { kind: 'forbidden', message: serverMsg }
+    if (status === 404) return { kind: 'notfound', message: serverMsg }
+    if (status && status >= 500) return { kind: 'server', message: serverMsg }
+    return { kind: 'business', message: serverMsg }
+  }
+
+  // 2. 仅在真正无响应体（网络断开 / 502/503/504 / 无任何结构化或纯文本错误体的 500）时归类为 offline
   if (
     !status ||
     rawCode === 'ERR_NETWORK' ||
@@ -162,34 +243,34 @@ function classifyHttpError(error: any, status?: number, body?: ApiResult<unknown
   if (status === 401) {
     return {
       kind: 'auth',
-      message: body?.message || '请先登录后再操作'
+      message: '请先登录后再操作'
     }
   }
 
   if (status === 404) {
     return {
       kind: 'notfound',
-      message: body?.message || '请求的接口或资源不存在（404）'
+      message: '请求的接口或资源不存在（404）'
     }
   }
 
   if (status === 403) {
     return {
       kind: 'forbidden',
-      message: body?.message || '暂无访问权限（403）'
+      message: '暂无访问权限（403）'
     }
   }
 
   if (status >= 500) {
     return {
       kind: 'server',
-      message: body?.message || '服务器开小差了，请稍后重试（500）'
+      message: `服务器异常，请稍后重试（${status}）`
     }
   }
 
   return {
     kind: 'business',
-    message: body?.message || rawMsg || '请求失败'
+    message: rawMsg || '请求失败'
   }
 }
 
@@ -231,17 +312,22 @@ instance.interceptors.response.use(
 
     const cfg = error?.config as HttpConfig | undefined
     const status = error?.response?.status as number | undefined
-    let body = error?.response?.data as ApiResult<unknown> | undefined
+    let body: unknown = error?.response?.data
     if (body instanceof Blob) {
       try {
         const text = await body.text()
-        body = JSON.parse(text) as ApiResult<unknown>
+        try {
+          body = JSON.parse(text) as ApiResult<unknown>
+        } catch {
+          body = text
+        }
       } catch {
         body = undefined
       }
     }
+    const bodyCode = getBodyCode(body)
     const hadToken = sentAuthorization(error?.config?.headers)
-    const isAuthExpired = hadToken && (status === 401 || body?.code === 1000 || body?.code === 1001)
+    const isAuthExpired = hadToken && (status === 401 || bodyCode === 1000 || bodyCode === 1001)
 
     if (isAuthExpired) {
       if (cfg && !cfg._retried && !String(cfg.url || '').includes('/api/auth/refresh')) {
@@ -253,14 +339,14 @@ instance.interceptors.response.use(
         }
       }
       handleAuthExpired()
-      return Promise.reject(new ApiError('登录已过期', body?.code, 401, 'auth'))
+      return Promise.reject(new ApiError(extractServerMessage(body) || '登录已过期', bodyCode, 401, 'auth'))
     }
 
     const classified = classifyHttpError(error, status, body)
     if (!cfg?.silent) {
       toast.error(classified.message)
     }
-    return Promise.reject(new ApiError(classified.message, body?.code, status, classified.kind))
+    return Promise.reject(new ApiError(classified.message, bodyCode, status, classified.kind))
   }
 )
 

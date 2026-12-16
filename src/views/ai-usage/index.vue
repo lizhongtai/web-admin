@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useQuery } from '@tanstack/vue-query'
-import { Coins, Activity, Wrench, CheckCircle2 } from 'lucide-vue-next'
+import { Coins, Activity, Wrench, CheckCircle2, RefreshCw } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JCard from '@/components/ui/JCard.vue'
+import JButton from '@/components/ui/JButton.vue'
 import JDatePicker from '@/components/ui/JDatePicker.vue'
 import JChart from '@/components/ui/JChart.vue'
 import JBadge from '@/components/ui/JBadge.vue'
@@ -13,21 +14,29 @@ import JReceiptPrint from '@/components/ui/JReceiptPrint.vue'
 import { getAiUsageSummary, getAiUsageTrend, type AiUsageSummary, type AiUsageDay } from '@/api/ai'
 import { today } from '@/utils/date'
 import { useThemeStore } from '@/stores/theme'
+import { toast } from '@/composables/useToast'
 import { getAiToolLabels } from './labels'
 
 const themeStore = useThemeStore()
 const toolLabels = getAiToolLabels()
 const selectedDay = ref(today())
 
-const { data: summary } = useQuery<AiUsageSummary>({
+const { data: summary, isFetching: fetchingSummary, refetch: refetchSummary } = useQuery<AiUsageSummary>({
   queryKey: ['ai', 'usage-summary', selectedDay],
   queryFn: () => getAiUsageSummary(selectedDay.value)
 })
 
-const { data: trend } = useQuery<AiUsageDay[]>({
+const { data: trend, isFetching: fetchingTrend, refetch: refetchTrend } = useQuery<AiUsageDay[]>({
   queryKey: ['ai', 'usage-trend'],
   queryFn: () => getAiUsageTrend(7)
 })
+
+const isFetching = computed(() => fetchingSummary.value || fetchingTrend.value)
+
+async function handleRefresh() {
+  await Promise.all([refetchSummary(), refetchTrend()])
+  toast.success('已刷新')
+}
 
 const kpis = computed(() => {
   const s = summary.value
@@ -114,6 +123,10 @@ const trendOption = computed(() => {
   <div class="space-y-5">
     <JPageHeader title="AI 用量账本" subtitle="统计每日调用量、Token 成本、工具命中分布与写动作两段账">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <div class="w-44">
           <JDatePicker v-model="selectedDay" :max="today()" />
         </div>

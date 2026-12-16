@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Plus, Search, Pencil, Shield, Check, RotateCcw } from 'lucide-vue-next'
+import { Plus, Search, Pencil, Shield, Check, RotateCcw, RefreshCw, Sparkles, User, SlidersHorizontal } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
 import JInput from '@/components/ui/JInput.vue'
@@ -11,9 +11,11 @@ import JDataTable, { type TableColumn } from '@/components/ui/JDataTable.vue'
 import JDrawer from '@/components/ui/JDrawer.vue'
 import JDialog from '@/components/ui/JDialog.vue'
 import JFormField from '@/components/ui/JFormField.vue'
+import JSwitch from '@/components/ui/JSwitch.vue'
 import { getUsers, createUser, updateUser, getRoles, assignRoles } from '@/api/system'
 import { useUserStore } from '@/stores/user'
 import { formatDateTimeShort } from '@/utils/date'
+import { genderAvatarTone, parentRelationAvatarTone } from '@/utils/selectOptions'
 import { toast } from '@/composables/useToast'
 import type { UserItem, RoleItem } from '@/types/api'
 
@@ -29,7 +31,7 @@ function resetFilters() {
   page.value = 1
 }
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['system', 'users', page, pageSize, keyword],
   queryFn: () =>
     getUsers({
@@ -38,6 +40,21 @@ const { data: listRes, isLoading } = useQuery({
       keyword: keyword.value.trim() || undefined
     })
 })
+
+async function handleRefresh() {
+  await refetch()
+  toast.success('账号列表已刷新')
+}
+
+function resolveUserAvatarTone(row: UserItem) {
+  if (row.gender === 1 || row.gender === 2) {
+    return genderAvatarTone(row.gender)
+  }
+  if (row.relationDefault) {
+    return parentRelationAvatarTone(row.relationDefault)
+  }
+  return row.userTypeName?.includes('管理') ? 'accent' : 'male'
+}
 
 const { data: roles, isLoading: loadingRoles } = useQuery<RoleItem[]>({
   queryKey: ['system', 'roles'],
@@ -66,6 +83,13 @@ const userTypeOptions = [
 const currentUserTypeLabel = computed(
   () => userTypeOptions.find((x) => x.value === Number(form.userType))?.label || '教师'
 )
+
+const userStatusBool = computed({
+  get: () => Number(form.status) === 1,
+  set: (val: boolean) => {
+    form.status = val ? 1 : 0
+  }
+})
 
 function openCreate() {
   editingId.value = null
@@ -187,6 +211,10 @@ const columns: TableColumn<UserItem>[] = [
   <div class="space-y-5">
     <JPageHeader title="账号与用户管理" subtitle="统一管理管理员、教师、学生与家长账号及其角色归属">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JButton @click="openCreate">
           <Plus class="h-4 w-4" />
           新增账号
@@ -222,7 +250,7 @@ const columns: TableColumn<UserItem>[] = [
             <JAvatarCard
               :name="row.nickname"
               size="sm"
-              :tone="Number((row as any).gender) === 2 ? 'female' : Number((row as any).gender) === 1 ? 'male' : (row.userTypeName?.includes('家长') ? 'warm' : row.userTypeName?.includes('管理') ? 'accent' : 'male')"
+              :tone="resolveUserAvatarTone(row)"
               fallback="账"
               :subtitle="row.mobile ? `手机：${row.mobile}` : '系统账号'"
               :badge="row.userTypeName || '系统账号'"
@@ -269,35 +297,71 @@ const columns: TableColumn<UserItem>[] = [
       v-model:open="drawerOpen"
       :title="editingId ? '编辑账号信息' : '新增系统账号'"
       subtitle="配置登录凭证、身份类型与账号启停状态"
-      width="max-w-lg"
+      width="max-w-xl"
     >
-      <div class="space-y-6">
-        <!-- 柔光账号名片卡 -->
-        <div class="rounded-[22px] border border-line-hair bg-gradient-to-br from-[#faf3e8] via-[#f6efe6] to-[#efe7dc] p-5 dark:from-[#2b231c] dark:via-[#221f1b] dark:to-[#1c1a17]">
-          <div class="flex items-center gap-4">
-            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-accent to-[#d97745] font-serif text-lg font-extrabold text-white shadow-sm">
-              {{ (form.nickname.trim() || '账').charAt(0) }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="truncate font-serif text-lg font-extrabold text-ink">
-                  {{ form.nickname.trim() || '未命名账号' }}
-                </span>
-                <JBadge tone="accent">{{ currentUserTypeLabel }}</JBadge>
+      <div class="space-y-5">
+        <!-- 顶部：深墨香槟金实时预览账号名片卡 -->
+        <div
+          class="relative overflow-hidden rounded-[22px] border border-[#c9a96e]/35 bg-gradient-to-br from-[#1f1c18] via-[#27221c] to-[#171512] p-5 text-[#f5efe4] shadow-[0_18px_38px_-18px_rgba(20,16,12,0.55)]"
+        >
+          <div
+            class="pointer-events-none absolute -top-12 -right-8 h-36 w-36 rounded-full opacity-50 blur-2xl"
+            style="background: radial-gradient(circle, rgba(223, 195, 141, 0.4), transparent 70%)"
+          />
+          <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#dfc38d]/55 to-transparent" />
+
+          <div class="relative z-10 flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#dfc38d]/45 bg-[#2a241d] font-serif text-lg font-extrabold text-[#e6cca0]"
+              >
+                {{ (form.nickname.trim() || '账').charAt(0) }}
               </div>
-              <div class="mt-1 flex items-center gap-2 text-xs text-ink-2">
-                <span>{{ form.mobile.trim() || '暂未绑定登录手机号' }}</span>
-                <span class="text-ink-3">·</span>
-                <span :class="Number(form.status) === 1 ? 'font-semibold text-sk-green' : 'text-ink-3'">
-                  {{ Number(form.status) === 1 ? '启用中' : '已停用' }}
-                </span>
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#cbb794]/80 uppercase">
+                  <Sparkles class="h-3 w-3 text-[#dfc38d]" />
+                  <span>ACCOUNT PROFILE</span>
+                </div>
+                <div class="mt-0.5 flex flex-wrap items-center gap-2">
+                  <span class="truncate font-serif text-base font-bold text-[#fbf7f0]">
+                    {{ form.nickname.trim() || '未命名账号' }}
+                  </span>
+                  <span class="rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium text-[#e6cca0]">
+                    {{ currentUserTypeLabel }}
+                  </span>
+                </div>
+                <div class="mt-1 font-mono text-[11px] text-[#b8ab96]">
+                  {{ form.mobile.trim() || '暂未绑定登录手机号' }}
+                </div>
               </div>
             </div>
+
+            <span
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+              :class="
+                userStatusBool
+                  ? 'border-emerald-400/30 bg-emerald-400/12 text-emerald-300'
+                  : 'border-white/15 bg-white/10 text-white/65'
+              "
+            >
+              <span class="h-1.5 w-1.5 rounded-full" :class="userStatusBool ? 'bg-emerald-400' : 'bg-white/50'" />
+              {{ userStatusBool ? '启用中' : '已停用' }}
+            </span>
           </div>
         </div>
 
-        <section class="space-y-4">
-          <div class="sheet-section-head">基础信息</div>
+        <!-- 分组卡片 1：基础信息 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <User class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">基础信息</h4>
+              <p class="text-[11px] text-ink-3">设置账号显示昵称与登录绑定手机号</p>
+            </div>
+          </div>
+
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <JFormField label="昵称 / 姓名" required>
               <JInput v-model="form.nickname" placeholder="请输入昵称或真实姓名" />
@@ -306,55 +370,81 @@ const columns: TableColumn<UserItem>[] = [
               <JInput v-model="form.mobile" placeholder="用于登录与找回" />
             </JFormField>
           </div>
-        </section>
+        </div>
 
-        <section class="space-y-4">
-          <div class="sheet-section-head">身份与状态</div>
-          <JFormField label="身份类型">
-            <div class="grid grid-cols-2 gap-2.5">
-              <button
-                v-for="opt in userTypeOptions"
-                :key="opt.value"
-                type="button"
-                class="flex cursor-pointer items-start gap-2.5 rounded-2xl border p-3 text-left transition-all duration-200"
-                :class="Number(form.userType) === opt.value
-                  ? 'border-accent/55 bg-accent-soft/55 shadow-[0_6px_16px_-8px_rgba(199,69,42,0.28)]'
-                  : 'border-line-weak/90 bg-paper/45 hover:border-line hover:bg-card'"
-                @click="form.userType = opt.value"
-              >
-                <span
-                  class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
-                  :class="Number(form.userType) === opt.value ? 'border-accent bg-accent' : 'border-line'"
+        <!-- 分组卡片 2：身份与启停状态 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <SlidersHorizontal class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">身份与启停状态</h4>
+              <p class="text-[11px] text-ink-3">按身份类型匹配默认角色并控制账号登录权限</p>
+            </div>
+          </div>
+
+          <div class="space-y-4">
+            <JFormField label="身份类型">
+              <div class="grid grid-cols-2 gap-2.5">
+                <button
+                  v-for="opt in userTypeOptions"
+                  :key="opt.value"
+                  type="button"
+                  class="flex cursor-pointer items-start gap-2.5 rounded-2xl border p-3 text-left transition-all duration-200"
+                  :class="Number(form.userType) === opt.value
+                    ? 'border-accent/55 bg-accent-soft/55 shadow-[0_6px_16px_-8px_rgba(199,69,42,0.28)]'
+                    : 'border-line-weak/90 bg-card/80 hover:border-line hover:bg-card'"
+                  @click="form.userType = opt.value"
                 >
-                  <span v-if="Number(form.userType) === opt.value" class="h-1.5 w-1.5 rounded-full bg-white" />
-                </span>
-                <div>
-                  <div class="text-xs font-bold text-ink">{{ opt.label }}</div>
-                  <div class="mt-0.5 text-[11px] text-ink-3">{{ opt.desc }}</div>
+                  <span
+                    class="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border transition-colors"
+                    :class="Number(form.userType) === opt.value ? 'border-accent bg-accent' : 'border-line'"
+                  >
+                    <span v-if="Number(form.userType) === opt.value" class="h-1.5 w-1.5 rounded-full bg-white" />
+                  </span>
+                  <div>
+                    <div class="text-xs font-bold text-ink">{{ opt.label }}</div>
+                    <div class="mt-0.5 text-[11px] text-ink-3">{{ opt.desc }}</div>
+                  </div>
+                </button>
+              </div>
+            </JFormField>
+
+            <JFormField v-if="Number(form.userType) === 5" label="默认家庭称谓">
+              <div class="seg-track grid-cols-3">
+                <button type="button" class="seg-item" :class="{ 'is-active': form.relationDefault === '母亲' }" @click="form.relationDefault = '母亲'">母亲</button>
+                <button type="button" class="seg-item" :class="{ 'is-active': form.relationDefault === '父亲' }" @click="form.relationDefault = '父亲'">父亲</button>
+                <button type="button" class="seg-item" :class="{ 'is-active': form.relationDefault === '监护人' }" @click="form.relationDefault = '监护人'">监护人</button>
+              </div>
+            </JFormField>
+
+            <JFormField label="账号启停状态">
+              <div class="flex items-center justify-between gap-3 rounded-2xl border border-line-weak bg-card/85 px-4 py-2.5">
+                <div class="min-w-0">
+                  <div class="text-xs font-bold text-ink">
+                    {{ userStatusBool ? '账号正常启用' : '账号已停用' }}
+                  </div>
+                  <div class="mt-0.5 text-[11px] text-ink-3">
+                    {{ userStatusBool ? '允许正常登录 Web 后台及关联小程序端' : '停用后将禁止该账号继续登录系统' }}
+                  </div>
                 </div>
-              </button>
-            </div>
-          </JFormField>
-
-          <JFormField v-if="Number(form.userType) === 5" label="默认家庭称谓">
-            <div class="seg-track grid-cols-3">
-              <button type="button" class="seg-item" :class="{ 'is-active': form.relationDefault === '母亲' }" @click="form.relationDefault = '母亲'">母亲</button>
-              <button type="button" class="seg-item" :class="{ 'is-active': form.relationDefault === '父亲' }" @click="form.relationDefault = '父亲'">父亲</button>
-              <button type="button" class="seg-item" :class="{ 'is-active': form.relationDefault === '监护人' }" @click="form.relationDefault = '监护人'">监护人</button>
-            </div>
-          </JFormField>
-
-          <JFormField label="账号状态">
-            <div class="seg-track grid-cols-2">
-              <button type="button" class="seg-item" :class="{ 'is-active': Number(form.status) === 1 }" @click="form.status = 1">启用账号</button>
-              <button type="button" class="seg-item" :class="{ 'is-active': Number(form.status) === 0 }" @click="form.status = 0">停用账号</button>
-            </div>
-          </JFormField>
-        </section>
+                <JSwitch v-model="userStatusBool" />
+              </div>
+            </JFormField>
+          </div>
+        </div>
       </div>
       <template #footer>
-        <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
-        <JButton :loading="saving" @click="submit">{{ editingId ? '保存修改' : '确认创建' }}</JButton>
+        <div class="flex w-full items-center justify-between gap-3">
+          <span class="hidden text-[11.5px] text-ink-3 sm:inline">
+            {{ editingId ? '修改后立即生效于登录鉴权' : '新建账号默认使用系统初始密码' }}
+          </span>
+          <div class="ml-auto flex items-center gap-2">
+            <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
+            <JButton :loading="saving" @click="submit">{{ editingId ? '保存修改' : '确认创建' }}</JButton>
+          </div>
+        </div>
       </template>
     </JDrawer>
 

@@ -395,9 +395,43 @@ export interface UserItem {
   status: number
   lastLoginTime?: string
   createdTime: string
+  /** 性别（1=男，2=女；由关联老师/学生或家长称谓推断） */
+  gender?: number | null
   /** 家长档案默认关系（父亲/母亲），仅 userType=5（家长）有值 */
   relationDefault?: string
   roles: string[]
+}
+
+export interface MyTenantItem {
+  tenantId: number
+  tenantCode: string
+  tenantName: string
+  status: number
+  isCurrent: boolean
+  userType: number
+  userTypeName: string
+}
+
+export interface TenantItem {
+  id: number
+  tenantCode: string
+  tenantName: string
+  contactName?: string | null
+  contactPhone?: string | null
+  status: number
+  expireTime?: string | null
+  createdTime: string
+}
+
+export interface TenantInput {
+  tenantCode?: string
+  tenantName: string
+  contactName?: string
+  contactPhone?: string
+  status?: number
+  expireTime?: string
+  adminName?: string
+  adminMobile?: string
 }
 
 /** 新建 / 编辑用户（system/user 页弹窗）。家长身份额外带默认关系。 */

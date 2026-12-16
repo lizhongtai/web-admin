@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { CheckCheck, MailOpen, Mail, BellRing, ChevronLeft, ChevronRight } from 'lucide-vue-next'
+import { CheckCheck, MailOpen, Mail, BellRing, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JCard from '@/components/ui/JCard.vue'
 import JButton from '@/components/ui/JButton.vue'
@@ -32,7 +32,7 @@ watch(filterTab, () => {
   page.value = 1
 })
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['messages', filterTab, page],
   queryFn: () =>
     getMessages({
@@ -41,6 +41,11 @@ const { data: listRes, isLoading } = useQuery({
       isRead: filterTab.value === 'unread' ? false : undefined
     })
 })
+
+async function handleRefresh() {
+  await Promise.all([refetch(), Promise.resolve(realtimeStore.refreshUnread())])
+  toast.success('已刷新')
+}
 
 const totalPages = computed(() => Math.max(1, listRes.value?.totalPage ?? Math.ceil((listRes.value?.total ?? 0) / pageSize)))
 
@@ -127,6 +132,10 @@ async function handleSaveSubscriptions() {
   <div class="space-y-5">
     <JPageHeader title="信箱与消息中心" subtitle="汇总签到提醒、作业动态、调课通知与系统公告">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JTabs
           v-model="filterTab"
           :items="[

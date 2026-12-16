@@ -13,7 +13,8 @@ import {
   Paperclip,
   BookOpen,
   CalendarDays,
-  RotateCcw
+  RotateCcw,
+  RefreshCw
 } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
@@ -87,7 +88,7 @@ const studentPickerOptions = computed(() =>
   }))
 )
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['homework', page, pageSize, keyword, courseFilter],
   queryFn: () =>
     getHomeworks({
@@ -97,6 +98,11 @@ const { data: listRes, isLoading } = useQuery({
       courseId: courseFilter.value ? Number(courseFilter.value) : undefined
     })
 })
+
+async function handleRefresh() {
+  await refetch()
+  toast.success('已刷新')
+}
 
 // 布置/编辑作业抽屉
 const createOpen = ref(false)
@@ -378,6 +384,10 @@ const columns: TableColumn<HomeworkItem>[] = [
   <div class="space-y-5">
     <JPageHeader title="作业批改本" subtitle="布置与编辑课后练习、上传作业资料附件、补发学员并在线打分点评">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JButton variant="secondary" :loading="exporting" @click="handleExportHomework">
           <Download class="h-4 w-4" />
           导出作业记录

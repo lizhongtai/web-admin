@@ -1,26 +1,24 @@
 <script setup lang="ts">
 /**
- * #1-236 叠放提示展开（Toast stack fan-out）—— 支持多行自动换行防截断版
- *
- * - 宽 376px（移动端自适应 calc(100vw-32px)）、最小高 56px、圆角 18px，左侧 5px 语义色条随内容自适应拉满；
- * - 文本支持 whitespace-pre-wrap + break-words 自动换行，彻底解决长报错被 truncate 截断的问题；
- * - 叠放态：最新一条自然撑开高度完整可读，后两条轻错层微缩预览；悬停时展开为自适应间距列表，多行互不重叠；
- * - 确认弹窗支持 slide / shred / default 三模式，消息正文同样支持自动换行。
+ * 全局通知与高定确认宿主
+ * - 右上角通知已升级为「疾冲 Toast（Dash Toast，Motion Prompt #1-271）」Canvas 2D 作画特效；
+ * - 确认弹窗支持 slide / shred / default 三模式；
+ * - 底部挂载 #1-228 引线撤销条。
  */
 import { computed, ref } from 'vue'
-import { CheckCircle2, AlertTriangle, XCircle, Info, X, LogOut } from 'lucide-vue-next'
+import { AlertTriangle, LogOut } from 'lucide-vue-next'
 import { toasts, removeToast, confirmState, resolveConfirm } from '@/composables/useToast'
+import DashToastCanvas from './DashToastCanvas.vue'
 import JButton from './JButton.vue'
 import JHoldConfirmButton from './JHoldConfirmButton.vue'
 import JFuseUndoBar from './JFuseUndoBar.vue'
 import JShredder from './JShredder.vue'
 import JSlideConfirm from './JSlideConfirm.vue'
 
-const expanded = ref(false)
 const shredderRef = ref<InstanceType<typeof JShredder> | null>(null)
 const shredding = ref(false)
 
-/** 最新提示置顶，便于叠放与自适应高度展开 */
+/** 最新提示置顶排列 */
 const displayToasts = computed(() => [...toasts].reverse())
 
 const confirmMode = computed(() => {
@@ -52,103 +50,21 @@ function handleCancelConfirm() {
   shredding.value = false
   resolveConfirm(false)
 }
-
-const iconMap = {
-  success: CheckCircle2,
-  warning: AlertTriangle,
-  error: XCircle,
-  info: Info
-}
-
-const barMap = {
-  success: 'bg-sk-green',
-  warning: 'bg-sk-yellow-bright',
-  error: 'bg-sk-red',
-  info: 'bg-sk-blue'
-}
-
-const iconBoxMap = {
-  success: 'bg-sk-green text-white',
-  warning: 'bg-sk-yellow-bright text-ink',
-  error: 'bg-sk-red text-white',
-  info: 'bg-sk-blue text-white'
-}
 </script>
 
 <template>
   <Teleport to="body">
+    <!-- 右上角 #1-271 疾冲 Toast 队列 -->
     <div
       v-if="displayToasts.length"
-      class="pointer-events-none fixed top-18 right-5 z-[120] w-[376px] max-w-[calc(100vw-32px)]"
-      @mouseenter="expanded = true"
-      @mouseleave="expanded = false"
+      class="pointer-events-none fixed top-18 right-5 z-[120] flex flex-col items-end gap-2.5"
     >
-      <TransitionGroup
-        name="list-stagger"
-        tag="div"
-        class="relative flex flex-col"
-        :class="expanded ? 'gap-2.5' : ''"
-        :style="!expanded && displayToasts.length > 1 ? { paddingBottom: `${Math.min(2, displayToasts.length - 1) * 10}px` } : undefined"
-      >
-        <div
-          v-for="(item, idx) in displayToasts"
-          :key="item.id"
-          class="flex min-h-[56px] items-stretch overflow-hidden rounded-[18px] border border-line bg-card/95 shadow-md backdrop-blur-md transition-all duration-350"
-          :class="[
-            expanded || idx === 0
-              ? 'pointer-events-auto relative'
-              : 'pointer-events-none absolute inset-x-0 top-0 max-h-[56px]'
-          ]"
-          style="transition-timing-function: var(--ease-spring); transform-origin: top center"
-          :style="
-            expanded
-              ? {
-                  zIndex: 40 - idx,
-                  transform: 'translateY(0px) scale(1)',
-                  opacity: 1
-                }
-              : idx === 0
-                ? {
-                    zIndex: 40,
-                    transform: 'translateY(0px) scale(1)',
-                    opacity: 1
-                  }
-                : {
-                    zIndex: 40 - idx,
-                    transform: `translateY(${Math.min(2, idx) * 10}px) scale(${1 - Math.min(2, idx) * 0.05})`,
-                    opacity: idx > 2 ? 0 : 0.92
-                  }
-          "
-        >
-          <!-- 5px 左侧语义色条（随多行内容自动拉满高度） -->
-          <span class="w-[5px] shrink-0 self-stretch" :class="barMap[item.type]" />
-
-          <div class="flex min-w-0 flex-1 items-start gap-3 py-3 pr-2.5 pl-3">
-            <!-- 30px 彩色图标方块 -->
-            <span
-              class="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-lg shadow-xs"
-              :class="iconBoxMap[item.type]"
-            >
-              <component :is="iconMap[item.type]" class="h-4 w-4" />
-            </span>
-
-            <!-- 正文：自动换行防截断 -->
-            <span
-              class="min-w-0 flex-1 self-center text-[12.5px] font-semibold leading-relaxed whitespace-pre-wrap break-words text-ink"
-            >
-              {{ item.message }}
-            </span>
-
-            <button
-              type="button"
-              class="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-3 transition-colors hover:bg-sk-red-face hover:text-sk-red"
-              @click="removeToast(item.id)"
-            >
-              <X class="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-      </TransitionGroup>
+      <DashToastCanvas
+        v-for="item in displayToasts"
+        :key="item.id"
+        :item="item"
+        @dismiss="removeToast"
+      />
     </div>
 
     <!-- 全局静奢高定确认框 -->

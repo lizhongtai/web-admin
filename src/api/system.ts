@@ -7,6 +7,8 @@ import type {
   RoleItem,
   RoleMenuAssignment,
   SysUserInput,
+  TenantInput,
+  TenantItem,
   UserItem
 } from '@/types/api'
 
@@ -37,6 +39,18 @@ export function createRole(input: {
   return http.post<number>('/api/system/roles', input as unknown as Record<string, unknown>)
 }
 
+export function updateRole(
+  id: number,
+  input: {
+    roleCode: string
+    roleName: string
+    status: number
+    description?: string
+  }
+) {
+  return http.put<number>(`/api/system/roles/${id}`, input as unknown as Record<string, unknown>)
+}
+
 export function assignRoles(userId: number, roleIds: number[]) {
   return http.post<boolean>(`/api/system/users/${userId}/roles`, { roleIds })
 }
@@ -55,4 +69,24 @@ export function getRoleMenus() {
 
 export function assignRoleMenus(roleId: number, menuCodes: string[]) {
   return http.put<boolean>(`/api/system/roles/${roleId}/menus`, { menuCodes })
+}
+
+export function getCurrentTenant() {
+  return http.get<TenantItem>('/api/system/tenant')
+}
+
+export function updateCurrentTenant(input: TenantInput) {
+  return http.put<TenantItem>('/api/system/tenant', input as unknown as Record<string, unknown>)
+}
+
+export function getTenants(params?: { keyword?: string }) {
+  return http.get<TenantItem[]>('/api/system/tenants', (params ?? {}) as Record<string, unknown>)
+}
+
+export function createTenant(input: TenantInput) {
+  return http.post<number>('/api/system/tenants', input as unknown as Record<string, unknown>)
+}
+
+export function updateTenant(id: number, input: TenantInput) {
+  return http.put<number>(`/api/system/tenants/${id}`, input as unknown as Record<string, unknown>)
 }

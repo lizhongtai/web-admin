@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
-import { Plus, Search, Pencil, Trash2, Link2, Unlink, ArrowLeftRight, RotateCcw } from 'lucide-vue-next'
+import { Plus, Search, Pencil, Trash2, Link2, Unlink, ArrowLeftRight, RotateCcw, RefreshCw, Sparkles, User, Phone } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
 import JInput from '@/components/ui/JInput.vue'
@@ -40,7 +40,7 @@ function resetFilters() {
   page.value = 1
 }
 
-const { data: listRes, isLoading } = useQuery({
+const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['parents', page, pageSize, keyword],
   queryFn: () =>
     getParents({
@@ -50,6 +50,11 @@ const { data: listRes, isLoading } = useQuery({
     }),
   staleTime: 0
 })
+
+async function handleRefresh() {
+  await refetch()
+  toast.success('已刷新')
+}
 
 const { data: studentOpts } = useQuery({
   queryKey: ['options', 'students'],
@@ -149,7 +154,8 @@ async function submit() {
       queryClient.invalidateQueries({ queryKey: ['parents'] }),
       queryClient.refetchQueries({ queryKey: ['parents'] }),
       queryClient.invalidateQueries({ queryKey: ['students'] }),
-      queryClient.refetchQueries({ queryKey: ['students'] })
+      queryClient.refetchQueries({ queryKey: ['students'] }),
+      queryClient.invalidateQueries({ queryKey: ['system', 'users'] })
     ])
   } finally {
     saving.value = false
@@ -169,6 +175,7 @@ async function handleDelete(row: ParentItem) {
   queryClient.invalidateQueries({ queryKey: ['parents'] })
   queryClient.invalidateQueries({ queryKey: ['students'] })
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  queryClient.invalidateQueries({ queryKey: ['system', 'users'] })
 }
 
 type ParentRowWithStudents = ParentItem & { students?: ParentBoundStudent[] }
@@ -334,6 +341,10 @@ const columns: TableColumn<ParentItem>[] = [
   <div class="space-y-5">
     <JPageHeader title="家长联系簿" subtitle="维护家长档案与亲子关系绑定/解绑，便于课后通知与报告推送">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <JButton @click="openCreate">
           <Plus class="h-4 w-4" />
           新增家长
@@ -457,56 +468,102 @@ const columns: TableColumn<ParentItem>[] = [
       v-model:open="drawerOpen"
       :title="editingId ? '编辑家长档案' : '新增家长档案'"
       subtitle="维护家长联系信息与默认家庭称谓"
-      width="max-w-lg"
+      width="max-w-xl"
     >
-      <div class="space-y-6">
-        <div class="rounded-[22px] border border-line-hair bg-gradient-to-br from-[#faf3e8] via-[#f6efe6] to-[#efe7dc] p-5 dark:from-[#2b231c] dark:via-[#221f1b] dark:to-[#1c1a17]">
-          <div class="flex items-center gap-4">
-            <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-amber-600 to-amber-500 text-xl font-extrabold text-white shadow-sm">
-              {{ (form.realName.trim() || '家').charAt(0) }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="truncate font-serif text-lg font-extrabold text-ink">
-                  {{ form.realName.trim() || '未命名家长' }}
-                </span>
-                <JBadge tone="accent">{{ form.relationDefault || '家长' }}</JBadge>
+      <div class="space-y-5">
+        <!-- 顶部：深墨香槟金实时预览家长名片卡 -->
+        <div
+          class="relative overflow-hidden rounded-[22px] border border-[#c9a96e]/35 bg-gradient-to-br from-[#1f1c18] via-[#27221c] to-[#171512] p-5 text-[#f5efe4] shadow-[0_18px_38px_-18px_rgba(20,16,12,0.55)]"
+        >
+          <div
+            class="pointer-events-none absolute -top-12 -right-8 h-36 w-36 rounded-full opacity-50 blur-2xl"
+            style="background: radial-gradient(circle, rgba(223, 195, 141, 0.4), transparent 70%)"
+          />
+          <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#dfc38d]/55 to-transparent" />
+
+          <div class="relative z-10 flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div
+                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-[#dfc38d]/45 bg-[#2a241d] font-serif text-lg font-extrabold text-[#e6cca0]"
+              >
+                {{ (form.realName.trim() || '家').charAt(0) }}
               </div>
-              <div class="mt-1 text-xs text-ink-2">
-                {{ form.mobile.trim() ? `联系电话 · ${form.mobile.trim()}` : '请填写 11 位手机号（用于账号创建与小程序登录）' }}
+              <div class="min-w-0">
+                <div class="flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] text-[#cbb794]/80 uppercase">
+                  <Sparkles class="h-3 w-3 text-[#dfc38d]" />
+                  <span>PARENT PROFILE</span>
+                </div>
+                <div class="mt-0.5 flex flex-wrap items-center gap-2">
+                  <span class="truncate font-serif text-base font-bold text-[#fbf7f0]">
+                    {{ form.realName.trim() || '未命名家长' }}
+                  </span>
+                  <span class="rounded bg-white/10 px-1.5 py-0.5 text-[10.5px] font-medium text-[#e6cca0]">
+                    {{ form.relationDefault || '家长' }}
+                  </span>
+                </div>
+                <div class="mt-1 flex items-center gap-1.5 font-mono text-[11px] text-[#b8ab96]">
+                  <Phone class="h-3 w-3 text-[#dfc38d]/80" />
+                  <span>{{ form.mobile.trim() || '请填写 11 位手机号（用于小程序登录）' }}</span>
+                </div>
               </div>
             </div>
+
+            <span class="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#dfc38d]/30 bg-[#dfc38d]/12 px-2.5 py-0.5 text-[11px] font-medium text-[#f3dfb8]">
+              家校联络人
+            </span>
           </div>
         </div>
 
-        <section class="space-y-4">
-          <div class="sheet-section-head">联系与称谓</div>
-          <JFormField label="家长姓名" required>
-            <JInput v-model="form.realName" placeholder="请输入家长真实姓名" />
-          </JFormField>
-          <JFormField label="手机号" :required="!editingId">
-            <JInput v-model="form.mobile" placeholder="请输入 11 位手机号（用于小程序登录与课后通知）" />
-          </JFormField>
-          <JFormField label="默认称谓">
-            <div class="seg-track grid-cols-3">
-              <button
-                v-for="rel in relationPresets"
-                :key="rel"
-                type="button"
-                class="seg-item"
-                :class="form.relationDefault === rel && relationSegActiveClass(rel)"
-                @click="form.relationDefault = rel"
-              >
-                <span class="h-1.5 w-1.5 rounded-full transition-colors" :class="form.relationDefault === rel ? relationDotClass(rel) : 'bg-transparent'" />
-                {{ rel }}
-              </button>
+        <!-- 分组卡片：联系与家庭称谓 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex items-center gap-2 border-b border-line-hair pb-3">
+            <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+              <User class="h-3.5 w-3.5" />
+            </span>
+            <div>
+              <h4 class="text-sm font-bold text-ink">联系与家庭称谓</h4>
+              <p class="text-[11px] text-ink-3">建档后支持绑定多位学员并同步课后报告推送</p>
             </div>
-          </JFormField>
-        </section>
+          </div>
+
+          <div class="space-y-4">
+            <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <JFormField label="家长姓名" required>
+                <JInput v-model="form.realName" placeholder="请输入家长真实姓名" />
+              </JFormField>
+              <JFormField label="手机号" :required="!editingId">
+                <JInput v-model="form.mobile" placeholder="请输入 11 位手机号" />
+              </JFormField>
+            </div>
+
+            <JFormField label="默认称谓" hint="绑定学员时自动带出该家庭称谓">
+              <div class="seg-track grid-cols-3">
+                <button
+                  v-for="rel in relationPresets"
+                  :key="rel"
+                  type="button"
+                  class="seg-item"
+                  :class="form.relationDefault === rel && relationSegActiveClass(rel)"
+                  @click="form.relationDefault = rel"
+                >
+                  <span class="h-1.5 w-1.5 rounded-full transition-colors" :class="form.relationDefault === rel ? relationDotClass(rel) : 'bg-transparent'" />
+                  {{ rel }}
+                </button>
+              </div>
+            </JFormField>
+          </div>
+        </div>
       </div>
       <template #footer>
-        <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
-        <JButton :loading="saving" @click="submit">{{ editingId ? '保存修改' : '确认保存' }}</JButton>
+        <div class="flex w-full items-center justify-between gap-3">
+          <span class="hidden text-[11.5px] text-ink-3 sm:inline">
+            {{ editingId ? '修改后同步更新家校联系记录' : '保存后可在列表中点击链接图标绑定孩子' }}
+          </span>
+          <div class="ml-auto flex items-center gap-2">
+            <JButton variant="secondary" @click="drawerOpen = false">取消</JButton>
+            <JButton :loading="saving" @click="submit">{{ editingId ? '保存修改' : '确认保存' }}</JButton>
+          </div>
+        </div>
       </template>
     </JDrawer>
 

@@ -124,7 +124,7 @@ function onBodyScroll(e: Event) {
 
             <!-- 内容区：自带呼吸感阶梯入场动效 -->
             <div
-              class="relative flex-1 overflow-y-auto bg-gradient-to-b from-card via-card to-paper/35 px-6 py-6 sm:px-7"
+              class="relative flex-1 overflow-y-auto overscroll-contain bg-gradient-to-b from-card via-card to-paper/35 px-6 py-6 sm:px-7"
               @scroll.passive="onBodyScroll"
             >
               <div class="sheet-stagger">

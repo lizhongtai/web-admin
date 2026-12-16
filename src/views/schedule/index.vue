@@ -200,7 +200,12 @@ const monthRange = computed(() => {
 })
 
 // 月历整月课次查询（将按天分组结果展平为 ScheduleItem[]）
-const { data: monthSchedules, isLoading: loadingMonth } = useQuery<ScheduleItem[]>({
+const {
+  data: monthSchedules,
+  isLoading: loadingMonth,
+  isFetching: fetchingMonth,
+  refetch: refetchMonth
+} = useQuery<ScheduleItem[]>({
   queryKey: computed(() => [
     'schedules',
     'calendar',
@@ -217,7 +222,12 @@ const { data: monthSchedules, isLoading: loadingMonth } = useQuery<ScheduleItem[
 })
 
 // 列表视图分页查询（完整支持关键词 / 课程 / 学员 / 老师 / 状态 / 日期区间筛选）
-const { data: listRes, isLoading: loadingList } = useQuery({
+const {
+  data: listRes,
+  isLoading: loadingList,
+  isFetching: fetchingList,
+  refetch: refetchList
+} = useQuery({
   queryKey: computed(() => [
     'schedules',
     'list',
@@ -351,6 +361,21 @@ function invalidateSchedules() {
   queryClient.invalidateQueries({ queryKey: ['course-statistics'] })
   queryClient.invalidateQueries({ queryKey: ['attendance'] })
   queryClient.invalidateQueries({ queryKey: ['students'] })
+}
+
+const isFetching = computed(() =>
+  viewMode.value === 'board' ? fetchingMonth.value : fetchingList.value
+)
+
+async function handleRefresh() {
+  const tasks: Promise<unknown>[] = [
+    viewMode.value === 'board' ? refetchMonth() : refetchList()
+  ]
+  if (detailOpen.value && detailId.value !== null) {
+    tasks.push(refetchDetail())
+  }
+  await Promise.all(tasks)
+  toast.success('已刷新')
 }
 
 async function handleStart(id: number) {
@@ -1096,6 +1121,10 @@ async function submitScheduleHomework() {
   <div class="space-y-5">
     <JPageHeader title="排课手账" subtitle="月历总览与老师泳道时间轴，点击课次从右侧滑出详情抽屉">
       <template #actions>
+        <JButton variant="secondary" :disabled="isFetching" @click="handleRefresh">
+          <RefreshCw class="h-4 w-4" :class="{ 'animate-spin': isFetching }" />
+          刷新
+        </JButton>
         <div v-if="userStore.isAdmin && viewMode === 'board'" class="w-44">
           <JSelect
             v-model="teacherFilter"
