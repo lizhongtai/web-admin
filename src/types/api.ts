@@ -126,7 +126,13 @@ export interface ParentItem {
 /** 课程下的学员（GET /api/courses/{id} 的 students 字段） */
 export interface CourseStudentItem {
   studentId: number
+  studentNo?: string
   realName: string
+  gender?: number
+  grade?: string | null
+  mobile?: string | null
+  totalHours?: number
+  usedHours?: number
   remainingHours: number
   status: number
 }

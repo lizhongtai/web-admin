@@ -32,6 +32,7 @@ import JCopyButton from '@/components/ui/JCopyButton.vue'
 import JSwitch from '@/components/ui/JSwitch.vue'
 import JEmpty from '@/components/ui/JEmpty.vue'
 import JTabs, { type TabItem } from '@/components/ui/JTabs.vue'
+import JOdometerCounter from '@/components/ui/JOdometerCounter.vue'
 import CourseStatisticsPanel from './CourseStatisticsPanel.vue'
 import {
   getCourses,
@@ -307,13 +308,28 @@ async function handleDelete(row: CourseItem) {
   queryClient.invalidateQueries({ queryKey: ['dashboard'] })
 }
 
-// 课程学员管理与课时开户抽屉
+// 课程学员与课时管理抽屉
+interface RosterStudentHourRow {
+  studentId: number
+  studentNo: string
+  realName: string
+  gender: number
+  grade: string
+  mobile: string
+  originalHours: number
+  totalHours: number
+  usedHours: number
+  remainingHours: number
+}
+
 const rosterOpen = ref(false)
 const rosterCourse = ref<CourseItem | null>(null)
 const rosterDetail = ref<CourseItem | null>(null)
 const rosterLoading = ref(false)
 const addingStudent = ref(false)
+const savingRosterHours = ref(false)
 const enrollExpanded = ref(true)
+const rosterHourRows = ref<RosterStudentHourRow[]>([])
 const enrollForm = reactive({
   studentIds: [] as number[],
   openAccount: true,
@@ -321,14 +337,128 @@ const enrollForm = reactive({
   remark: ''
 })
 
+function syncRosterHourRows(students?: CourseItem['students']) {
+  rosterHourRows.value = (students ?? []).map((s) => {
+    const rem = Number(s.remainingHours ?? 0)
+    return {
+      studentId: Number(s.studentId),
+      studentNo: s.studentNo || '',
+      realName: s.realName || `学员 #${s.studentId}`,
+      gender: Number(s.gender ?? 0),
+      grade: s.grade || '',
+      mobile: s.mobile || '',
+      originalHours: rem,
+      totalHours: Number(s.totalHours ?? 0),
+      usedHours: Number(s.usedHours ?? 0),
+      remainingHours: rem
+    }
+  })
+}
+
+function getRosterHourDelta(item: RosterStudentHourRow) {
+  const next = Number(item.remainingHours)
+  if (!Number.isFinite(next) || next < 0) return 0
+  return Math.round((next - item.originalHours) * 100) / 100
+}
+
+function resetRosterHours() {
+  for (const item of rosterHourRows.value) {
+    item.remainingHours = item.originalHours
+  }
+}
+
+function getRosterBarMetrics(item: RosterStudentHourRow) {
+  const orig = Math.max(0, item.originalHours)
+  const cur = Math.max(0, Number(item.remainingHours) || 0)
+  const total = Math.max(item.totalHours, orig, 1)
+  const origPct = Math.min(100, (orig / total) * 100)
+  const isFullInitially = origPct >= 99.9
+
+  // 减少课时：蓝条缩短，红条锚定原蓝条右端（right 固定），严格从右往左生长
+  if (cur < orig) {
+    const curPct = Math.min(origPct, (cur / total) * 100)
+    return {
+      bluePct: curPct,
+      greenLeftPct: isFullInitially ? 0 : origPct,
+      greenPct: 0,
+      redRightPct: Math.max(0, 100 - origPct),
+      redPct: Math.max(0, origPct - curPct),
+      greenOverlay: isFullInitially
+    }
+  }
+
+  // 增加课时：蓝条保持不动，绿条 left 锁死，严格从左往右生长
+  if (cur > orig) {
+    const delta = cur - orig
+    if (isFullInitially) {
+      // 原蓝条已满（如 20/20）时，绿条从最左端 0% 从左往右覆盖生长，不把蓝条往左挤
+      const stepBase = Math.max(orig, 10)
+      return {
+        bluePct: 100,
+        greenLeftPct: 0,
+        greenPct: Math.min(100, (delta / stepBase) * 100),
+        redRightPct: 0,
+        redPct: 0,
+        greenOverlay: true
+      }
+    }
+    return {
+      bluePct: origPct,
+      greenLeftPct: origPct,
+      greenPct: Math.min(100 - origPct, (delta / total) * 100),
+      redRightPct: Math.max(0, 100 - origPct),
+      redPct: 0,
+      greenOverlay: false
+    }
+  }
+
+  return {
+    bluePct: origPct,
+    greenLeftPct: isFullInitially ? 0 : origPct,
+    greenPct: 0,
+    redRightPct: Math.max(0, 100 - origPct),
+    redPct: 0,
+    greenOverlay: isFullInitially
+  }
+}
+
+const rosterChangedRows = computed(() =>
+  rosterHourRows.value.filter((item) => getRosterHourDelta(item) !== 0)
+)
+
+const rosterTotalRemainingHours = computed(() => {
+  const sum = rosterHourRows.value.reduce((acc, item) => {
+    const v = Number(item.remainingHours)
+    return acc + (Number.isFinite(v) && v > 0 ? v : 0)
+  }, 0)
+  return Math.round(sum * 100) / 100
+})
+
+const rosterLowHoursCount = computed(() =>
+  rosterHourRows.value.filter((item) => {
+    const v = Number(item.remainingHours)
+    return Number.isFinite(v) && v <= 3
+  }).length
+)
+
+const rosterTeacherSummary = computed(() => {
+  const src = rosterDetail.value ?? rosterCourse.value
+  if (!src) return '待指定授课老师'
+  const list = getRowTeachers(src)
+  if (!list.length) return '待指定授课老师'
+  return list.map((t) => t.realName).join('、')
+})
+
 async function openRoster(row: CourseItem) {
   rosterCourse.value = row
+  rosterDetail.value = null
   rosterOpen.value = true
   enrollExpanded.value = (row.studentCount ?? 0) === 0
   enrollForm.studentIds = []
   enrollForm.openAccount = true
   enrollForm.totalHours = 20
   enrollForm.remark = ''
+  syncRosterHourRows(row.students)
   await loadCourseDetail(row.id)
 }
 
@@ -336,11 +466,65 @@ async function loadCourseDetail(id: number) {
   rosterLoading.value = true
   try {
     rosterDetail.value = await getCourse(id)
+    syncRosterHourRows(rosterDetail.value?.students)
     if (!rosterDetail.value?.students?.length) {
       enrollExpanded.value = true
     }
   } finally {
     rosterLoading.value = false
+  }
+}
+
+async function handleSaveRosterHours() {
+  const course = rosterDetail.value ?? rosterCourse.value
+  if (!course || savingRosterHours.value) return
+  const changedHours: Array<{ studentId: number; remainingHours: number }> = []
+  for (const item of rosterHourRows.value) {
+    const nextVal = Number(item.remainingHours)
+    if (!Number.isFinite(nextVal) || nextVal < 0) {
+      toast.warning(`学员「${item.realName}」的剩余课时不能小于 0`)
+      return
+    }
+    if (Math.round((nextVal - item.originalHours) * 100) !== 0) {
+      changedHours.push({
+        studentId: item.studentId,
+        remainingHours: Math.round(nextVal * 100) / 100
+      })
+    }
+  }
+  if (!changedHours.length) return
+
+  savingRosterHours.value = true
+  try {
+    const payload: Record<string, unknown> = {
+      courseName: course.courseName,
+      subject: course.subject || undefined,
+      courseType: Number(course.courseType ?? 1),
+      durationMinutes: Number(course.durationMinutes ?? 60),
+      price: Number(course.price ?? 0),
+      location: course.location || undefined,
+      status: Number(course.status ?? 1),
+      studentHours: changedHours
+    }
+    if (userStore.isAdmin) {
+      const teacherIds = getRowTeachers(course).map((t) => t.teacherId)
+      if (teacherIds.length) {
+        payload.teacherId = teacherIds[0]
+        payload.teacherIds = teacherIds
+      } else if (course.teacherId) {
+        payload.teacherId = Number(course.teacherId)
+      }
+    }
+    await updateCourse(course.id, payload)
+    toast.success(`已更新 ${changedHours.length} 位学员的剩余课时`)
+    await loadCourseDetail(course.id)
+    queryClient.invalidateQueries({ queryKey: ['courses'] })
+    queryClient.invalidateQueries({ queryKey: ['course-statistics'] })
+    queryClient.invalidateQueries({ queryKey: ['students'] })
+    queryClient.invalidateQueries({ queryKey: ['options', 'students'] })
+    queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+  } finally {
+    savingRosterHours.value = false
   }
 }
 
@@ -407,16 +591,16 @@ async function handleRemoveStudent(studentId: number, name: string) {
 }
 
 const columns: TableColumn<CourseItem>[] = [
-  { key: 'courseNo', label: '课程编号', width: '120px' },
-  { key: 'courseName', label: '课程名称' },
-  { key: 'teacherName', label: '授课老师', width: '188px' },
-  { key: 'subject', label: '科目' },
-  { key: 'courseType', label: '班型', align: 'center' },
-  { key: 'durationMinutes', label: '时长 / 单价', align: 'center' },
-  { key: 'studentCount', label: '在读人数', align: 'center' },
-  { key: 'status', label: '状态', align: 'center' },
-  { key: 'createdTime', label: '创建时间', format: (r) => formatDateTimeShort(r.createdTime) },
-  { key: 'actions', label: '操作', align: 'right', width: '160px' }
+  { key: 'courseNo', label: '课程编号', width: '120px', minWidth: '120px', nowrap: true },
+  { key: 'courseName', label: '课程名称', minWidth: '140px' },
+  { key: 'teacherName', label: '授课老师', width: '176px', minWidth: '164px', nowrap: true },
+  { key: 'subject', label: '科目', minWidth: '92px', nowrap: true },
+  { key: 'courseType', label: '班型', align: 'center', minWidth: '96px', nowrap: true },
+  { key: 'durationMinutes', label: '时长 / 单价', align: 'center', minWidth: '128px', nowrap: true },
+  { key: 'studentCount', label: '在读学员', width: '196px', minWidth: '184px', nowrap: true },
+  { key: 'status', label: '状态', align: 'center', minWidth: '88px', nowrap: true },
+  { key: 'createdTime', label: '创建时间', minWidth: '144px', nowrap: true, format: (r) => formatDateTimeShort(r.createdTime) },
+  { key: 'actions', label: '操作', align: 'right', width: '156px', minWidth: '156px', nowrap: true }
 ]
 </script>
 
@@ -491,7 +675,7 @@ const columns: TableColumn<CourseItem>[] = [
           <JCopyButton :text="row.courseNo" />
         </template>
         <template #cell-courseName="{ row }">
-          <span class="max-w-[220px] truncate font-bold text-ink" :title="row.courseName">{{ row.courseName }}</span>
+          <span class="inline-block max-w-[220px] truncate align-middle font-bold text-ink" :title="row.courseName">{{ row.courseName }}</span>
         </template>
         <template #cell-teacherName="{ row }">
           <div v-if="getRowTeachers(row).length" class="flex items-center">
@@ -537,25 +721,80 @@ const columns: TableColumn<CourseItem>[] = [
         </template>
         <template #cell-courseType="{ row }">
           <span
-            class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+            class="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
             :class="row.courseType === 1
               ? 'border-amber-500/25 bg-amber-500/12 text-amber-700 dark:text-amber-300'
               : 'border-sky-500/25 bg-sky-500/12 text-sky-700 dark:text-sky-300'"
           >
-            <span class="h-1.5 w-1.5 rounded-full" :class="row.courseType === 1 ? 'bg-amber-500' : 'bg-sky-500'" />
+            <span class="h-1.5 w-1.5 shrink-0 rounded-full" :class="row.courseType === 1 ? 'bg-amber-500' : 'bg-sky-500'" />
             {{ row.courseType === 1 ? '一对一' : '小班课' }}
           </span>
         </template>
         <template #cell-durationMinutes="{ row }">
-          <span class="num-tabular text-xs">{{ row.durationMinutes }}分钟 · ¥{{ row.price }}</span>
+          <span class="num-tabular whitespace-nowrap text-xs">{{ row.durationMinutes }}分钟 · ¥{{ row.price }}</span>
+        </template>
+        <template #cell-studentCount="{ row }">
+          <div v-if="row.students && row.students.length" class="flex items-center">
+            <div class="flex items-center -space-x-2">
+              <JAvatarCard
+                v-for="s in row.students.slice(0, 5)"
+                :key="s.studentId"
+                ring
+                :name="s.realName"
+                size="sm"
+                :tone="genderAvatarTone(s.gender, 'neutral')"
+                fallback="生"
+                :subtitle="s.studentNo ? `学号：${s.studentNo}` : '在读学员'"
+                :badge="genderBadgeText(s.gender) || (s.remainingHours <= 3 ? '低课时' : '在读')"
+                :badge-tone="s.remainingHours <= 3 ? 'red' : genderBadgeTone(s.gender)"
+                :stats="[
+                  { label: '剩余课时', value: `${s.remainingHours ?? 0}节` },
+                  { label: '总购课时', value: `${s.totalHours ?? 0}节` },
+                  { label: '已消耗', value: `${s.usedHours ?? 0}节` }
+                ]"
+                :meta="[
+                  { label: '所属课程', value: row.courseName },
+                  { label: '所在年级', value: s.grade },
+                  { label: '联系电话', value: s.mobile }
+                ]"
+                :footer-title="s.remainingHours <= 3 ? '课时偏低，建议及时续费' : '在读状态正常'"
+              />
+              <span
+                v-if="row.students.length > 5"
+                class="num-tabular relative z-0 inline-flex h-7 w-7 items-center justify-center rounded-full border border-line-weak bg-paper-elevated text-[10px] font-bold text-ink-2 ring-2 ring-card"
+              >
+                +{{ row.students.length - 5 }}
+              </span>
+            </div>
+            <span
+              v-if="row.students.length === 1"
+              class="ml-2.5 max-w-[92px] truncate text-[13px] font-medium text-ink-2"
+            >
+              {{ row.students[0].realName }}
+            </span>
+            <span
+              v-else
+              class="num-tabular ml-2 text-[11.5px] font-medium text-ink-3"
+            >
+              共 {{ row.students.length }} 人
+            </span>
+          </div>
+          <button
+            v-else
+            type="button"
+            class="cursor-pointer text-[12.5px] text-ink-3 transition-colors hover:text-accent"
+            @click.stop="openRoster(row)"
+          >
+            暂无学员
+          </button>
         </template>
         <template #cell-status="{ row }">
-          <JBadge :tone="row.status === 1 ? 'green' : 'neutral'" dot>
+          <JBadge :tone="row.status === 1 ? 'green' : 'neutral'" dot class="whitespace-nowrap">
             {{ row.status === 1 ? '正常' : '停课' }}
           </JBadge>
         </template>
         <template #cell-actions="{ row }">
-          <div class="flex justify-end gap-1">
+          <div class="flex shrink-0 justify-end gap-1 whitespace-nowrap">
             <JButton variant="soft" size="xs" title="管理学员与课时开户" @click.stop="openRoster(row)">
               <Users class="h-3.5 w-3.5" /> 学员
             </JButton>
@@ -787,41 +1026,111 @@ const columns: TableColumn<CourseItem>[] = [
       </template>
     </JDrawer>
 
-    <!-- 课程学员与课时开户抽屉 -->
+    <!-- 课程学员与课时工作台抽屉 -->
     <JDrawer
       v-model:open="rosterOpen"
-      :title="rosterCourse?.courseName || '课程学员'"
-      subtitle="维护本课程在读班籍，支持入班同时一键开通课时账户"
-      width="max-w-lg"
+      title="班籍与课时管理"
+      subtitle="批量入班开户、实时调整在读学员剩余课时与移出班籍"
+      width="max-w-xl"
     >
-      <div class="space-y-6">
-        <!-- 顶部班级概览与可折叠入班区 -->
-        <div class="overflow-hidden rounded-[20px] border border-line-weak/90 bg-gradient-to-b from-card-warm/90 to-card shadow-[0_6px_24px_-12px_rgba(25,24,22,0.12)]">
-          <button
-            type="button"
-            class="flex w-full cursor-pointer items-center justify-between px-5 py-3.5 text-left transition-colors hover:bg-paper/45"
-            @click="enrollExpanded = !enrollExpanded"
-          >
-            <div class="flex items-center gap-3">
-              <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-accent-soft text-accent">
-                <UserPlus class="h-4 w-4" />
-              </span>
-              <div>
-                <div class="text-xs font-bold text-ink">加入新学员到本课程</div>
-                <div class="mt-0.5 text-[11px] text-ink-3">
-                  当前共 {{ rosterDetail?.students?.length ?? rosterCourse?.studentCount ?? 0 }} 位在读学员
-                </div>
+      <div class="space-y-5">
+        <!-- 顶部：深墨香槟金课程班籍总览卡 -->
+        <div
+          class="relative overflow-hidden rounded-[22px] border border-[#c9a96e]/35 bg-gradient-to-br from-[#1f1c18] via-[#27221c] to-[#171512] p-5 text-[#f5efe4] shadow-[0_18px_38px_-18px_rgba(20,16,12,0.55)]"
+        >
+          <div
+            class="pointer-events-none absolute -top-12 -right-8 h-36 w-36 rounded-full opacity-50 blur-2xl"
+            style="background: radial-gradient(circle, rgba(223, 195, 141, 0.4), transparent 70%)"
+          />
+          <div class="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#dfc38d]/55 to-transparent" />
+
+          <div class="relative z-10 flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="inline-flex items-center gap-1 rounded-full border border-[#dfc38d]/30 bg-[#dfc38d]/12 px-2.5 py-0.5 text-[10.5px] font-semibold text-[#f3dfb8]">
+                  <Sparkles class="h-3 w-3 text-[#dfc38d]" />
+                  {{ Number((rosterDetail ?? rosterCourse)?.courseType ?? 1) === 1 ? '一对一精讲' : '小班互动课' }}
+                </span>
+                <span v-if="(rosterDetail ?? rosterCourse)?.subject" class="rounded-full bg-white/10 px-2.5 py-0.5 text-[10.5px] text-[#e6cca0]">
+                  {{ (rosterDetail ?? rosterCourse)?.subject }}
+                </span>
+              </div>
+              <h4 class="mt-2.5 truncate font-serif text-lg font-extrabold tracking-tight text-[#fbf7f0]">
+                {{ (rosterDetail ?? rosterCourse)?.courseName || '课程学员' }}
+              </h4>
+              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-[#b8ab96]">
+                <span>主讲 · {{ rosterTeacherSummary }}</span>
+                <span class="num-tabular">{{ (rosterDetail ?? rosterCourse)?.durationMinutes ?? 60 }}分钟 · ¥{{ (rosterDetail ?? rosterCourse)?.price ?? 0 }}/节</span>
               </div>
             </div>
-            <ChevronDown
-              class="h-4 w-4 text-ink-3 transition-transform duration-300"
-              :class="enrollExpanded && 'rotate-180 text-accent'"
-            />
+            <span
+              class="inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium"
+              :class="
+                Number((rosterDetail ?? rosterCourse)?.status ?? 1) === 1
+                  ? 'border-emerald-400/30 bg-emerald-400/12 text-emerald-300'
+                  : 'border-white/15 bg-white/10 text-white/65'
+              "
+            >
+              <span class="h-1.5 w-1.5 rounded-full" :class="Number((rosterDetail ?? rosterCourse)?.status ?? 1) === 1 ? 'bg-emerald-400' : 'bg-white/50'" />
+              {{ Number((rosterDetail ?? rosterCourse)?.status ?? 1) === 1 ? '正常招生' : '已停课' }}
+            </span>
+          </div>
+
+          <div class="relative z-10 mt-4 grid grid-cols-3 gap-2 rounded-xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+            <div>
+              <div class="text-[10px] tracking-wider text-[#b8ab96]">在读学员</div>
+              <div class="num-tabular mt-0.5 text-sm font-bold text-[#fbf7f0]">
+                {{ rosterHourRows.length }} <span class="text-[11px] font-normal text-[#b8ab96]">人</span>
+              </div>
+            </div>
+            <div>
+              <div class="text-[10px] tracking-wider text-[#b8ab96]">班级总剩余</div>
+              <div class="num-tabular mt-0.5 text-sm font-bold text-[#e6cca0]">
+                {{ rosterTotalRemainingHours }} <span class="text-[11px] font-normal text-[#b8ab96]">节</span>
+              </div>
+            </div>
+            <div>
+              <div class="text-[10px] tracking-wider text-[#b8ab96]">低课时预警</div>
+              <div
+                class="num-tabular mt-0.5 text-sm font-bold"
+                :class="rosterLowHoursCount > 0 ? 'text-amber-300' : 'text-emerald-300'"
+              >
+                {{ rosterLowHoursCount > 0 ? `${rosterLowHoursCount} 人` : '全部充足' }}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 分组卡片 1：批量加入新学员（可折叠） -->
+        <div class="overflow-hidden rounded-[22px] border border-line-weak bg-paper/65">
+          <button
+            type="button"
+            class="flex w-full cursor-pointer items-center justify-between px-5 py-4 text-left transition-colors hover:bg-card/55"
+            @click="enrollExpanded = !enrollExpanded"
+          >
+            <div class="flex items-center gap-2.5">
+              <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                <UserPlus class="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <h4 class="text-sm font-bold text-ink">批量加入新学员</h4>
+                <p class="text-[11px] text-ink-3">选择学员入班并可同步开通课时账户</p>
+              </div>
+            </div>
+            <span
+              class="inline-flex items-center gap-1 rounded-full border border-line-weak bg-card/85 px-2.5 py-1 text-[11px] font-semibold text-ink-2 transition-colors"
+            >
+              {{ enrollExpanded ? '收起' : '展开入班' }}
+              <ChevronDown
+                class="h-3.5 w-3.5 text-ink-3 transition-transform duration-300"
+                :class="enrollExpanded && 'rotate-180 text-accent'"
+              />
+            </span>
           </button>
 
           <div
             v-if="enrollExpanded"
-            class="space-y-4 border-t border-line-hair/80 bg-card px-5 py-4"
+            class="space-y-4 border-t border-line-hair px-5 py-4"
           >
             <JFormField label="选择学员（可多选）" required>
               <JAvatarStackPicker
@@ -832,24 +1141,24 @@ const columns: TableColumn<CourseItem>[] = [
               />
             </JFormField>
 
-            <div class="flex items-center justify-between rounded-xl bg-paper/55 px-3.5 py-2.5">
-              <div>
-                <div class="text-xs font-semibold text-ink">同步开通课时账户</div>
-                <div class="text-[11px] text-ink-3">入班后自动创建对应课时的扣减账户</div>
+            <div class="flex items-center justify-between gap-3 rounded-2xl border border-line-weak bg-card/85 px-4 py-2.5">
+              <div class="min-w-0">
+                <div class="text-xs font-bold text-ink">同步开通课时账户</div>
+                <div class="mt-0.5 text-[11px] text-ink-3">入班后自动创建对应课时的扣减账户</div>
               </div>
               <JSwitch v-model="enrollForm.openAccount" />
             </div>
 
-            <div v-if="enrollForm.openAccount" class="grid grid-cols-2 gap-3">
+            <div v-if="enrollForm.openAccount" class="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <JFormField label="初始总课时" hint="节">
-                <JInput v-model="enrollForm.totalHours" type="number" />
+                <JInput v-model="enrollForm.totalHours" type="number" min="0" step="0.5" placeholder="20" />
               </JFormField>
               <JFormField label="开户备注">
                 <JInput v-model="enrollForm.remark" placeholder="选填，如春季续费" />
               </JFormField>
             </div>
 
-            <div class="flex justify-end pt-1">
+            <div class="flex justify-end pt-0.5">
               <JButton size="sm" :loading="addingStudent" @click="handleAddStudent">
                 <UserPlus class="h-3.5 w-3.5" /> 确认加入本课
               </JButton>
@@ -857,58 +1166,175 @@ const columns: TableColumn<CourseItem>[] = [
           </div>
         </div>
 
-        <!-- 在读班籍花名册 -->
-        <section class="space-y-3">
-          <div class="sheet-section-head">
-            在读班籍 · {{ rosterDetail?.students?.length ?? rosterCourse?.studentCount ?? 0 }} 人
+        <!-- 分组卡片 2：在读学员花名册与课时调整 -->
+        <div class="rounded-[22px] border border-line-weak bg-paper/65 p-5">
+          <div class="mb-4 flex flex-wrap items-center justify-between gap-2 border-b border-line-hair pb-3">
+            <div class="flex items-center gap-2.5">
+              <span class="flex h-7 w-7 items-center justify-center rounded-xl bg-accent-soft text-accent">
+                <Clock class="h-3.5 w-3.5" />
+              </span>
+              <div>
+                <div class="flex items-center gap-2">
+                  <h4 class="text-sm font-bold text-ink">在读学员与课时调整</h4>
+                  <span class="num-tabular rounded-full bg-card px-2 py-0.5 text-[11px] font-semibold text-ink-2">
+                    {{ rosterHourRows.length }} 人
+                  </span>
+                  <span
+                    v-if="rosterChangedRows.length > 0"
+                    class="num-tabular rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent"
+                  >
+                    已改 {{ rosterChangedRows.length }} 人
+                  </span>
+                </div>
+                <p class="mt-0.5 text-[11px] text-ink-3">拨动里程表调整剩余课时（单次 ±0.5 节，支持长按加速连发）</p>
+              </div>
+            </div>
+
+            <JButton v-if="rosterChangedRows.length > 0" variant="ghost" size="xs" @click="resetRosterHours">
+              <RotateCcw class="h-3.5 w-3.5" />
+              恢复原值
+            </JButton>
           </div>
 
-          <div v-if="rosterLoading" class="space-y-2.5">
-            <div v-for="n in 3" :key="n" class="h-16 animate-pulse rounded-2xl bg-paper-elevated/70" />
+          <div v-if="rosterLoading && !rosterHourRows.length" class="space-y-2.5">
+            <div v-for="n in 3" :key="n" class="h-24 animate-pulse rounded-2xl bg-card/75" />
           </div>
 
-          <div v-else-if="rosterDetail?.students?.length" class="space-y-2.5">
+          <div v-else-if="rosterHourRows.length" class="space-y-3">
             <div
-              v-for="stu in rosterDetail.students"
-              :key="stu.studentId"
-              class="group flex items-center justify-between gap-3 rounded-2xl border border-line-hair/90 bg-card px-4 py-3 transition-all duration-200 hover:border-line hover:shadow-[0_6px_18px_-10px_rgba(25,24,22,0.14)]"
+              v-for="item in rosterHourRows"
+              :key="item.studentId"
+              class="group rounded-2xl border bg-card/90 p-3.5 transition-all duration-200"
+              :class="
+                getRosterHourDelta(item) !== 0
+                  ? 'border-accent/45 shadow-[0_8px_20px_-12px_rgba(184,68,44,0.28)]'
+                  : 'border-line-weak/90 hover:border-line hover:shadow-[0_6px_18px_-12px_rgba(25,24,22,0.16)]'
+              "
             >
-              <div class="flex min-w-0 items-center gap-3">
-                <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-card-warm to-paper text-sm font-extrabold text-ink">
-                  {{ (stu.realName || '学').charAt(0) }}
-                </span>
-                <div class="min-w-0">
-                  <div class="truncate text-sm font-bold text-ink">
-                    {{ stu.realName || `学员 #${stu.studentId}` }}
+              <div class="flex items-center justify-between gap-3">
+                <!-- 左侧：头像与基础信息 -->
+                <div class="flex min-w-0 flex-1 items-center gap-3">
+                  <span
+                    class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold"
+                    :class="
+                      item.gender === 2
+                        ? 'bg-rose-500/12 text-rose-600 dark:text-rose-300'
+                        : item.gender === 1
+                          ? 'bg-sky-500/12 text-sky-600 dark:text-sky-300'
+                          : 'bg-amber-500/12 text-amber-700 dark:text-amber-300'
+                    "
+                  >
+                    {{ item.realName.charAt(0) }}
+                  </span>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="truncate text-[13.5px] font-bold text-ink">{{ item.realName }}</span>
+                      <span v-if="item.studentNo" class="shrink-0 font-mono text-[10.5px] text-ink-3">{{ item.studentNo }}</span>
+                      <span
+                        v-if="Number(item.remainingHours) <= 3"
+                        class="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-300"
+                      >
+                        待续费
+                      </span>
+                      <span
+                        v-if="getRosterHourDelta(item) !== 0"
+                        class="num-tabular shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-semibold leading-none"
+                        :class="getRosterHourDelta(item) > 0 ? 'bg-sk-green-face text-sk-green' : 'bg-sk-red-face text-sk-red'"
+                      >
+                        {{ getRosterHourDelta(item) > 0 ? `+${getRosterHourDelta(item)}` : getRosterHourDelta(item) }} 节
+                      </span>
+                    </div>
+                    <div class="num-tabular mt-0.5 truncate text-[11px] text-ink-3">
+                      原剩余 {{ item.originalHours }} 节 · 总购 {{ item.totalHours }} 节 · 已耗 {{ item.usedHours }} 节
+                    </div>
                   </div>
-                  <div v-if="stu.remainingHours != null" class="mt-0.5 flex items-center gap-1.5 text-[11px]">
-                    <Clock class="h-3 w-3 text-ink-3" />
-                    <span
-                      class="num-tabular font-semibold"
-                      :class="Number(stu.remainingHours) <= 3 ? 'text-amber-600 dark:text-amber-300' : 'text-emerald-700 dark:text-emerald-300'"
-                    >
-                      剩余 {{ stu.remainingHours }} 课时
-                    </span>
-                    <span v-if="Number(stu.remainingHours) <= 3" class="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:bg-amber-900/40 dark:text-amber-200">
-                      待续费
-                    </span>
-                  </div>
+                </div>
+
+                <!-- 右侧：里程表进位计数器 + 移出按钮（固定单行不折行） -->
+                <div class="flex shrink-0 items-center gap-2">
+                  <JOdometerCounter
+                    v-model="item.remainingHours"
+                    :min="0"
+                    :max="999.5"
+                    :step="0.5"
+                    :show-sign="false"
+                    :show-hint="false"
+                    compact
+                    unit="节"
+                    :accent-state="getRosterHourDelta(item) > 0 ? 'positive' : getRosterHourDelta(item) < 0 ? 'negative' : 'neutral'"
+                  />
+
+                  <button
+                    type="button"
+                    title="移出本课程班籍"
+                    class="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-ink-3 transition-colors hover:bg-sk-red-face hover:text-sk-red"
+                    @click="handleRemoveStudent(item.studentId, item.realName)"
+                  >
+                    <UserMinus class="h-3.5 w-3.5" />
+                  </button>
                 </div>
               </div>
 
-              <button
-                type="button"
-                class="flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-ink-3 opacity-75 transition-all hover:bg-sk-red-face hover:text-sk-red group-hover:opacity-100"
-                @click="handleRemoveStudent(stu.studentId, stu.realName || `#${stu.studentId}`)"
-              >
-                <UserMinus class="h-3.5 w-3.5" /> 移出
-              </button>
+              <!-- 底部极细课时剩余进度条（基础蓝色；增加从左往右长绿色，减少从右往左长红色） -->
+              <div class="mt-2.5 flex items-center gap-2.5">
+                <div class="relative h-1.5 flex-1 overflow-hidden rounded-full bg-paper-elevated/90">
+                  <!-- 基础剩余课时：蓝色 -->
+                  <div
+                    class="absolute inset-y-0 left-0 bg-gradient-to-r from-sky-500 to-blue-500 transition-[width] duration-300 ease-out"
+                    :class="getRosterBarMetrics(item).greenPct === 0 && getRosterBarMetrics(item).redPct === 0 ? 'rounded-full' : 'rounded-l-full'"
+                    :style="{ width: `${getRosterBarMetrics(item).bluePct}%` }"
+                  />
+                  <!-- 增加课时：left 锁死，严格从左往右长出绿色 -->
+                  <div
+                    class="absolute inset-y-0 bg-gradient-to-r from-emerald-400 to-emerald-500 transition-[width] duration-300 ease-out"
+                    :class="getRosterBarMetrics(item).greenOverlay || getRosterBarMetrics(item).bluePct === 0 ? 'rounded-full' : 'rounded-r-full'"
+                    :style="{
+                      left: `${getRosterBarMetrics(item).greenLeftPct}%`,
+                      width: `${getRosterBarMetrics(item).greenPct}%`
+                    }"
+                  />
+                  <!-- 减少课时：right 锁死在原蓝条右端，严格从右往左推进红色 -->
+                  <div
+                    class="absolute inset-y-0 bg-gradient-to-l from-rose-500 to-red-500 transition-[width] duration-300 ease-out"
+                    :class="getRosterBarMetrics(item).bluePct === 0 ? 'rounded-full' : 'rounded-r-full'"
+                    :style="{
+                      right: `${getRosterBarMetrics(item).redRightPct}%`,
+                      width: `${getRosterBarMetrics(item).redPct}%`
+                    }"
+                  />
+                </div>
+                <span class="num-tabular w-16 shrink-0 text-right text-[10.5px] font-medium text-ink-3">
+                  剩余 {{ Number(item.remainingHours) || 0 }} 节
+                </span>
+              </div>
             </div>
           </div>
 
-          <JEmpty v-else compact title="暂未添加班籍学员" description="可在上方直接选择学员并同步开通课时账户" />
-        </section>
+          <JEmpty v-else compact title="暂未添加班籍学员" description="可在上方展开「批量加入新学员」并同步开通课时账户" />
+        </div>
       </div>
+
+      <template #footer>
+        <div class="flex w-full items-center justify-between gap-3">
+          <span class="hidden text-[11.5px] text-ink-3 sm:inline">
+            {{
+              rosterChangedRows.length > 0
+                ? `已修改 ${rosterChangedRows.length} 位学员剩余课时，点击右侧保存生效`
+                : '支持直接增减剩余课时、批量入班或移出班籍'
+            }}
+          </span>
+          <div class="ml-auto flex items-center gap-2">
+            <JButton variant="secondary" @click="rosterOpen = false">关闭</JButton>
+            <JButton
+              v-if="rosterChangedRows.length > 0"
+              :loading="savingRosterHours"
+              @click="handleSaveRosterHours"
+            >
+              保存课时调整（{{ rosterChangedRows.length }}）
+            </JButton>
+          </div>
+        </div>
+      </template>
     </JDrawer>
   </div>
 </template>

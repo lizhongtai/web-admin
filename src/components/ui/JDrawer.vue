@@ -122,9 +122,10 @@ function onBodyScroll(e: Event) {
               </div>
             </header>
 
-            <!-- 内容区：自带呼吸感阶梯入场动效 -->
+            <!-- 内容区：自带呼吸感阶梯入场动效（预留滚动条槽位，展开折叠绝不导致画面向左收缩） -->
             <div
               class="relative flex-1 overflow-y-auto overscroll-contain bg-gradient-to-b from-card via-card to-paper/35 px-6 py-6 sm:px-7"
+              style="scrollbar-gutter: stable"
               @scroll.passive="onBodyScroll"
             >
               <div class="sheet-stagger">

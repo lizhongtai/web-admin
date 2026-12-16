@@ -35,7 +35,6 @@ import {
   Check,
   Loader2
 } from 'lucide-vue-next'
-import RealtimeBadge from '@/components/RealtimeBadge.vue'
 import ThemeSwitcher from '@/components/ThemeSwitcher.vue'
 import ProfileDialog from '@/components/ProfileDialog.vue'
 import CommandPalette from '@/components/CommandPalette.vue'
@@ -614,7 +613,7 @@ onBeforeUnmount(() => {
         <!-- 中央独立悬浮：#1-238 上课中灵动岛 -->
         <DynamicIsland />
 
-        <!-- Union Group 2：实时状态 + 新建 + 快捷命令 + 主题与账号控制液态玻璃胶囊 -->
+        <!-- Union Group 2：新建 + 快捷命令 + 主题与账号控制液态玻璃胶囊 -->
         <GlassEffectContainer :spacing="10">
           <LiquidGlass
             :radius="999"
@@ -625,8 +624,6 @@ onBeforeUnmount(() => {
             class="h-[52px] rounded-full px-2 sm:px-2.5"
           >
             <div class="flex shrink-0 items-center gap-1.5">
-              <RealtimeBadge />
-
               <LiquidCreateMenu />
 
               <span class="hidden h-4 w-px bg-ink/10 dark:bg-white/15 sm:block" />

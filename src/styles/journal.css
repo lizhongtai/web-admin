@@ -67,6 +67,11 @@
   --accent-ring: rgba(184, 68, 44, 0.18);
   --accent-fg: #ffffff;
 
+  /* 表格主题联动斑马纹与悬停色（随当前纸张主题色温与 --accent 实时同步） */
+  --table-head-bg: color-mix(in srgb, var(--accent) 4.5%, var(--card-warm));
+  --table-zebra: color-mix(in srgb, var(--accent) 4.2%, var(--card-warm));
+  --table-row-hover: color-mix(in srgb, var(--accent) 9.5%, var(--card-warm));
+
   /* 极细描边与多层画廊级扩散阴影 */
   --line-hair: rgba(25, 24, 22, 0.06);
   --line-weak: rgba(25, 24, 22, 0.095);
@@ -217,6 +222,11 @@ html.dark {
   --accent-soft: rgba(224, 122, 95, 0.14);
   --accent-ring: rgba(224, 122, 95, 0.25);
   --accent-fg: #141210;
+
+  /* 暗色模式表格主题联动斑马纹与悬停色 */
+  --table-head-bg: color-mix(in srgb, var(--accent) 7%, var(--card-warm));
+  --table-zebra: color-mix(in srgb, var(--accent) 5.5%, var(--card));
+  --table-row-hover: color-mix(in srgb, var(--accent) 13%, var(--card-warm));
 
   --line-hair: rgba(241, 237, 230, 0.065);
   --line-weak: rgba(241, 237, 230, 0.11);
@@ -386,27 +396,27 @@ html.dark[data-paper="amber"] {
   transition: box-shadow 0.28s var(--ease-silk), border-color 0.25s var(--ease-silk);
 }
 
-/* 1:1 苹果清透液态玻璃主体（纯净 GPU 光学层，零内部方框接缝） */
+/* 1:1 苹果液态玻璃主体（温润高雾度光学层，保留镜面高光与色散同时防止下方滚动文字透字干扰） */
 .lg-surface--crystal {
   background: linear-gradient(
     165deg,
-    rgba(255, 255, 255, 0.46) 0%,
-    rgba(255, 255, 255, 0.18) 46%,
-    rgba(255, 255, 255, 0.34) 100%
+    rgba(255, 253, 249, 0.8) 0%,
+    rgba(255, 253, 249, 0.64) 48%,
+    rgba(255, 253, 249, 0.74) 100%
   );
-  backdrop-filter: blur(18px) saturate(225%) contrast(1.06) brightness(1.06);
-  -webkit-backdrop-filter: blur(18px) saturate(225%) contrast(1.06) brightness(1.06);
+  backdrop-filter: blur(24px) saturate(185%) contrast(1.03) brightness(1.03);
+  -webkit-backdrop-filter: blur(24px) saturate(185%) contrast(1.03) brightness(1.03);
 }
 
 html.dark .lg-surface--crystal {
   background: linear-gradient(
     165deg,
-    rgba(64, 62, 56, 0.46) 0%,
-    rgba(24, 23, 20, 0.36) 48%,
-    rgba(46, 44, 39, 0.42) 100%
+    rgba(42, 40, 36, 0.78) 0%,
+    rgba(24, 23, 20, 0.68) 48%,
+    rgba(36, 34, 30, 0.74) 100%
   );
-  backdrop-filter: blur(20px) saturate(210%) contrast(1.06) brightness(1.08);
-  -webkit-backdrop-filter: blur(20px) saturate(210%) contrast(1.06) brightness(1.08);
+  backdrop-filter: blur(24px) saturate(180%) contrast(1.04) brightness(1.04);
+  -webkit-backdrop-filter: blur(24px) saturate(180%) contrast(1.04) brightness(1.04);
 }
 
 html.dark .lg-surface {
@@ -1059,6 +1069,53 @@ html:not(.dark)::view-transition-new(root) {
   }
 }
 
+
+/* 统一数据表格主题联动斑马纹、行悬停与右侧固定操作列 */
+.j-table-row {
+  background-color: var(--card);
+}
+
+.j-table-row:nth-child(even):not(.j-table-row--highlight) {
+  background-color: var(--table-zebra);
+}
+
+.j-table-row:not(.j-table-row--highlight):hover {
+  background-color: var(--table-row-hover);
+}
+
+.j-table-fixed-right {
+  position: sticky;
+  right: 0;
+  border-left: 1px solid var(--line-hair);
+  box-shadow: -10px 0 18px -12px rgba(25, 24, 22, 0.16);
+}
+
+html.dark .j-table-fixed-right {
+  box-shadow: -12px 0 22px -12px rgba(0, 0, 0, 0.58);
+}
+
+thead .j-table-fixed-right {
+  z-index: 20;
+  background-color: var(--table-head-bg);
+}
+
+tbody .j-table-fixed-right {
+  z-index: 10;
+  background-color: var(--card);
+  transition: background-color 0.15s ease;
+}
+
+.j-table-row:nth-child(even):not(.j-table-row--highlight) .j-table-fixed-right {
+  background-color: var(--table-zebra);
+}
+
+.j-table-row:not(.j-table-row--highlight):hover .j-table-fixed-right {
+  background-color: var(--table-row-hover);
+}
+
+.j-table-row--highlight .j-table-fixed-right {
+  background-color: color-mix(in srgb, var(--accent) 9%, var(--card));
+}
 
 /* 统一细窄自定义滚动条 */
 * {

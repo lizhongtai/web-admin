@@ -8,7 +8,7 @@ import tailwindcss from '@tailwindcss/vite'
  * 临时指向备用端口时：
  *   PowerShell: $env:VITE_PROXY_TARGET="http://localhost:5099"; npm run dev
  */
-const apiTarget = process.env.VITE_PROXY_TARGET || 'https://api.grettway.com'
+const apiTarget = process.env.VITE_PROXY_TARGET || 'http://localhost:5001'
 
 export default defineConfig({
   plugins: [vue(), tailwindcss()],

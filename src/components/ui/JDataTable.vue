@@ -15,6 +15,9 @@ export interface TableColumn<T = any> {
   key: string
   label: string
   width?: string
+  minWidth?: string
+  nowrap?: boolean
+  fixed?: 'right' | false
   align?: 'left' | 'center' | 'right'
   format?: (row: T) => string
 }
@@ -196,6 +199,12 @@ function alignClass(align?: string) {
   if (align === 'right') return 'text-right'
   return 'text-left'
 }
+
+function isFixedRight(col?: TableColumn<TData>) {
+  if (!col) return false
+  if (col.fixed === false) return false
+  return col.fixed === 'right' || col.key === 'actions'
+}
 </script>
 
 <template>
@@ -210,14 +219,21 @@ function alignClass(align?: string) {
 
     <div ref="scrollWrapRef" class="min-h-0 flex-1 overflow-auto">
       <table class="w-full border-collapse text-[13.5px]">
-        <thead class="sticky top-0 z-10 bg-card-warm/95 backdrop-blur-sm">
+        <thead class="sticky top-0 z-10 backdrop-blur-sm" style="background-color: color-mix(in srgb, var(--table-head-bg) 95%, transparent)">
           <tr class="border-b border-line-weak">
             <th
               v-for="(header, idx) in table.getFlatHeaders()"
               :key="header.id"
-              :style="columns[idx]?.width ? { width: columns[idx].width } : undefined"
+              :style="
+                columns[idx]?.width || columns[idx]?.minWidth
+                  ? {
+                      width: columns[idx]?.width,
+                      minWidth: columns[idx]?.minWidth ?? columns[idx]?.width
+                    }
+                  : undefined
+              "
               class="px-5 py-3 text-[11.5px] font-semibold tracking-[0.04em] text-ink-3 whitespace-nowrap uppercase"
-              :class="alignClass(columns[idx]?.align)"
+              :class="[alignClass(columns[idx]?.align), isFixedRight(columns[idx]) && 'j-table-fixed-right']"
             >
               <FlexRender :render="header.column.columnDef.header" :props="header.getContext()" />
             </th>
@@ -238,16 +254,16 @@ function alignClass(align?: string) {
           </tr>
         </tbody>
 
-        <!-- 数据行（克制行悬停微亮 + 极细左侧主色指示线，去除花哨十字列变色） -->
+        <!-- 数据行（主题联动斑马纹 + 克制行悬停微亮 + 极细左侧主色指示线） -->
         <tbody v-else-if="data.length" class="divide-y divide-line-hair">
           <tr
             v-for="(row, rIdx) in table.getRowModel().rows"
             :key="String(row.original[rowKey] ?? row.id)"
-            class="table-row-fade group relative transition-colors duration-150 hover:bg-paper/75"
+            class="j-table-row table-row-fade group relative transition-colors duration-150"
             :style="{ animationDelay: `${Math.min(rIdx, 12) * 18}ms` }"
             :class="[
               highlightId !== null && String(row.original[rowKey]) === String(highlightId)
-                ? 'bg-accent-soft/65 ring-1 ring-inset ring-accent/30'
+                ? 'j-table-row--highlight bg-accent-soft/65 ring-1 ring-inset ring-accent/30'
                 : ''
             ]"
             @click="emit('row-click', row.original)"
@@ -256,7 +272,7 @@ function alignClass(align?: string) {
               v-for="(col, idx) in columns"
               :key="col.key"
               class="relative px-5 py-3.5 text-ink align-middle"
-              :class="alignClass(col.align)"
+              :class="[alignClass(col.align), col.nowrap && 'whitespace-nowrap', isFixedRight(col) && 'j-table-fixed-right']"
             >
               <span
                 v-if="idx === 0"

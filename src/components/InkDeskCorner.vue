@@ -430,10 +430,11 @@ function renderFrame(u: number) {
       fillStrokeOval(sun[0], sun[1], 9, 9, SP, css(mc(SUN_DAY, SUN_SET, P.sunset)))
     }
 
-    const moonPhase = tau >= 0.82 ? (tau - 0.82) / 0.42 : tau < 0.24 ? (tau + 0.18) / 0.42 : -1
+    // 夜晚蛾眉月（18:15 起升起 → 00:00 达最高点 → 05:45 西沉，完整“从下往上再往下”弧线）
+    const moonPhase = tau >= 0.76 ? (tau - 0.76) / 0.48 : tau < 0.24 ? (tau + 0.24) / 0.48 : -1
     if (moonPhase >= 0 && moonPhase <= 1) {
       const mx = 372 + 100 * moonPhase
-      const my = 104 - 70 * Math.sin((Math.PI / 2) * moonPhase)
+      const my = 104 - 70 * Math.sin(Math.PI * moonPhase)
       const r = 7
       k.save()
       k.translate(mx, my)
