@@ -20,12 +20,14 @@ function handleGlobalKeydown(e: KeyboardEvent) {
   top.onClose()
 }
 
+const OVERLAY_SCROLL_ROOT_SELECTOR = '[role="dialog"], [role="listbox"], [role="menu"], [data-overlay-scrollable]'
+
 function findScrollableInDialog(target: EventTarget | null, deltaY: number): boolean {
   let el = target instanceof HTMLElement ? target : null
-  const dialog = el?.closest('[role="dialog"]') as HTMLElement | null
-  if (!dialog) return false
+  const container = el?.closest(OVERLAY_SCROLL_ROOT_SELECTOR) as HTMLElement | null
+  if (!container) return false
 
-  while (el && el !== dialog.parentElement) {
+  while (el && el !== container.parentElement) {
     const style = window.getComputedStyle(el)
     const overflowY = style.overflowY
     const canScrollY = (overflowY === 'auto' || overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1
@@ -36,7 +38,7 @@ function findScrollableInDialog(target: EventTarget | null, deltaY: number): boo
         return true
       }
     }
-    if (el === dialog) break
+    if (el === container) break
     el = el.parentElement
   }
   return false
@@ -45,10 +47,10 @@ function findScrollableInDialog(target: EventTarget | null, deltaY: number): boo
 function handleWheel(e: WheelEvent) {
   if (stack.length === 0) return
   if (e.ctrlKey) return
-  // 横向滚动放行弹窗内可横向滚动区域
+  // 横向滚动放行弹窗及下拉浮层内可横向滚动区域
   if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
     const el = e.target instanceof HTMLElement ? e.target : null
-    if (el?.closest('[role="dialog"]')) return
+    if (el?.closest(OVERLAY_SCROLL_ROOT_SELECTOR)) return
   }
   if (!findScrollableInDialog(e.target, e.deltaY)) {
     e.preventDefault()

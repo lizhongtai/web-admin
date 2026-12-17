@@ -488,21 +488,16 @@ const selectedCourseDuration = computed(() => {
   return hit?.durationMinutes && hit.durationMinutes > 0 ? hit.durationMinutes : 60
 })
 
-/** 选定课程或滑动开始时间刻度尺时，仅在未通过甘特图/手动预设结束时间时按课程标准时长自动推算 */
-watch(
-  () => [createForm.courseId, createForm.startClock] as const,
-  ([courseId, startClock]) => {
-    if (!courseId || !startClock || hasCustomEndClock.value) return
-    const dur = selectedCourseDuration.value || 60
-    createForm.endClock = addMinutesToClock(startClock, dur)
-  }
-)
-
-/** 选定课程时，自动带出该课程的默认主讲老师（若已通过甘特图点选或手动改选代课老师则不强行覆盖） */
+/** 切换课程时，始终重置手动结束时间标记，并立即按新课程的标准时长重新推算结束时间 */
 watch(
   () => createForm.courseId,
   (courseId, oldCourseId) => {
     if (!courseId) return
+    hasCustomEndClock.value = false
+    const dur = selectedCourseDuration.value || 60
+    if (createForm.startClock) {
+      createForm.endClock = addMinutesToClock(createForm.startClock, dur)
+    }
     const hit = (courseOpts.value ?? []).find((c) => Number(c.id) === Number(courseId))
     if (!hit?.teacherId || hit.teacherId <= 0) return
     const prev = oldCourseId
@@ -514,8 +509,18 @@ watch(
   }
 )
 
+/** 滑动开始时间刻度尺时，未手动改动结束时间则自动按课程标准时长顺延结束时间 */
+watch(
+  () => createForm.startClock,
+  (startClock) => {
+    if (!createForm.courseId || !startClock || hasCustomEndClock.value) return
+    const dur = selectedCourseDuration.value || 60
+    createForm.endClock = addMinutesToClock(startClock, dur)
+  }
+)
+
 function openCreate(preset?: { teacherId?: number; startClock?: string; endClock?: string }) {
-  hasCustomEndClock.value = Boolean(preset?.endClock)
+  hasCustomEndClock.value = false
   createForm.courseId = undefined
   createForm.teacherId = !userStore.isAdmin && selfTeacherId.value
     ? Number(selfTeacherId.value)
@@ -738,8 +743,12 @@ async function handleDeleteRule(id: number) {
 async function handleGenerateFromRules() {
   generatingRules.value = true
   try {
-    const count = await generateSchedules({ days: 60 })
-    toast.success(`已按规则生成 ${count ?? 0} 节排课`)
+    const count = Number((await generateSchedules({ days: 60 })) ?? 0)
+    if (count > 0) {
+      toast.success(`已按规则新生成 ${count} 节排课`)
+    } else {
+      toast.info('未来 60 天排课均已生成，本次无新增（重复或冲突时段已自动跳过）')
+    }
     invalidateSchedules()
   } finally {
     generatingRules.value = false
@@ -895,9 +904,10 @@ async function handleSaveRule() {
       remark: ruleForm.remark.trim() || undefined,
       status: ruleForm.status
     })
-    toast.success(ruleForm.id ? '周期规则已更新' : '周期规则已新增')
+    toast.success(ruleForm.id ? '周期规则已更新' : '周期规则已新增，已自动生成未来排课')
     ruleDialogOpen.value = false
     refetchRules()
+    invalidateSchedules()
   } finally {
     ruleSaving.value = false
   }
