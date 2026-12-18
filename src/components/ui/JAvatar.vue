@@ -28,12 +28,19 @@ const sizeClasses: Record<JAvatarSize, string> = {
 }
 
 const toneClasses: Record<JAvatarTone, string> = {
-  male: 'bg-gradient-to-br from-sky-600 to-sky-500 text-white shadow-2xs',
-  female: 'bg-gradient-to-br from-rose-500 to-rose-400 text-white shadow-2xs',
-  warm: 'bg-gradient-to-br from-amber-600/90 to-orange-500/85 text-white shadow-2xs',
-  sky: 'bg-gradient-to-br from-sky-600 to-cyan-500 text-white shadow-2xs',
+  male: 'text-white shadow-2xs',
+  female: 'text-white shadow-2xs',
+  warm: 'text-white shadow-2xs',
+  sky: 'text-white shadow-2xs',
   accent: 'border border-accent/20 bg-accent-soft text-accent',
   neutral: 'border border-line-weak bg-paper-elevated text-ink-2'
+}
+
+const toneStyles: Partial<Record<JAvatarTone, Record<string, string>>> = {
+  male: { backgroundImage: 'linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%)', backgroundColor: '#0284c7' },
+  female: { backgroundImage: 'linear-gradient(135deg, #f43f5e 0%, #fb7185 100%)', backgroundColor: '#f43f5e' },
+  warm: { backgroundImage: 'linear-gradient(135deg, #d97706 0%, #f97316 100%)', backgroundColor: '#d97706' },
+  sky: { backgroundImage: 'linear-gradient(135deg, #0284c7 0%, #06b6d4 100%)', backgroundColor: '#0284c7' }
 }
 
 const initial = computed(() => {
@@ -49,10 +56,12 @@ const classes = computed(() =>
     props.class
   )
 )
+
+const inlineStyle = computed(() => toneStyles[props.tone])
 </script>
 
 <template>
-  <span :class="classes" aria-hidden="true">
+  <span :class="classes" :style="inlineStyle" aria-hidden="true">
     {{ initial }}
   </span>
 </template>
