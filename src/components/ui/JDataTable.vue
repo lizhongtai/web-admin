@@ -219,19 +219,20 @@ function isFixedRight(col?: TableColumn<TData>) {
 
     <div ref="scrollWrapRef" class="min-h-0 flex-1 overflow-auto">
       <table class="w-full border-collapse text-[13.5px]">
-        <thead class="sticky top-0 z-20 backdrop-blur-sm" style="background-color: color-mix(in srgb, var(--table-head-bg) 96%, transparent)">
+        <thead class="sticky top-0 z-20" style="background-color: var(--table-head-bg)">
           <tr class="border-b border-line-weak">
             <th
               v-for="(header, idx) in table.getFlatHeaders()"
               :key="header.id"
-              :style="
+              :style="[
+                { backgroundColor: 'var(--table-head-bg)' },
                 columns[idx]?.width || columns[idx]?.minWidth
                   ? {
                       width: columns[idx]?.width,
                       minWidth: columns[idx]?.minWidth ?? columns[idx]?.width
                     }
-                  : undefined
-              "
+                  : {}
+              ]"
               class="px-5 py-3 text-[11.5px] font-semibold tracking-[0.04em] text-ink-3 whitespace-nowrap uppercase"
               :class="[alignClass(columns[idx]?.align), isFixedRight(columns[idx]) && 'j-table-fixed-right']"
             >

@@ -67,10 +67,11 @@
   --accent-ring: rgba(184, 68, 44, 0.18);
   --accent-fg: #ffffff;
 
-  /* 表格主题联动斑马纹与悬停色（随当前纸张主题色温与 --accent 实时同步） */
-  --table-head-bg: color-mix(in srgb, var(--accent) 4.5%, var(--card-warm));
-  --table-zebra: color-mix(in srgb, var(--accent) 4.2%, var(--card-warm));
-  --table-row-hover: color-mix(in srgb, var(--accent) 9.5%, var(--card-warm));
+  /* 表格主题联动斑马纹与悬停色（纯静态 Hex 实色，彻底兼容 macOS/iOS Safari） */
+  --table-head-bg: #f5eee6;
+  --table-zebra: #faf4ef;
+  --table-row-hover: #f2e5dc;
+  --table-row-highlight: #f8ece8;
 
   /* 极细描边与多层画廊级扩散阴影 */
   --line-hair: rgba(25, 24, 22, 0.06);
@@ -131,6 +132,10 @@ html[data-paper="matcha"] {
   --accent-hover: #315742;
   --accent-soft: rgba(61, 107, 82, 0.09);
   --accent-ring: rgba(61, 107, 82, 0.2);
+  --table-head-bg: #eef4ef;
+  --table-zebra: #f4f8f4;
+  --table-row-hover: #e5efe7;
+  --table-row-highlight: #e9f2eb;
 }
 
 html[data-paper="indigo"] {
@@ -147,6 +152,10 @@ html[data-paper="indigo"] {
   --accent-hover: #324c6b;
   --accent-soft: rgba(63, 94, 132, 0.09);
   --accent-ring: rgba(63, 94, 132, 0.2);
+  --table-head-bg: #eef2f7;
+  --table-zebra: #f4f7fb;
+  --table-row-hover: #e5ecf4;
+  --table-row-highlight: #eaeff6;
 }
 
 html[data-paper="amber"] {
@@ -163,6 +172,10 @@ html[data-paper="amber"] {
   --accent-hover: #8a5818;
   --accent-soft: rgba(166, 108, 33, 0.095);
   --accent-ring: rgba(166, 108, 33, 0.2);
+  --table-head-bg: #f5efe3;
+  --table-zebra: #faf5eb;
+  --table-row-hover: #f0e5d2;
+  --table-row-highlight: #f6ecdb;
 }
 
 /* 暗色模式：深邃曜石极光丝绸底 + 烟熏蓝宝石液态玻璃 */
@@ -223,10 +236,11 @@ html.dark {
   --accent-ring: rgba(224, 122, 95, 0.25);
   --accent-fg: #141210;
 
-  /* 暗色模式表格主题联动斑马纹与悬停色 */
-  --table-head-bg: color-mix(in srgb, var(--accent) 7%, var(--card-warm));
-  --table-zebra: color-mix(in srgb, var(--accent) 5.5%, var(--card));
-  --table-row-hover: color-mix(in srgb, var(--accent) 13%, var(--card-warm));
+  /* 暗色模式表格主题联动斑马纹与悬停色（纯静态 Hex 实色，彻底兼容 Safari） */
+  --table-head-bg: #27221e;
+  --table-zebra: #211e1b;
+  --table-row-hover: #302823;
+  --table-row-highlight: #2e2420;
 
   --line-hair: rgba(241, 237, 230, 0.065);
   --line-weak: rgba(241, 237, 230, 0.11);
@@ -252,16 +266,28 @@ html.dark[data-paper="matcha"] {
   --accent: #79ad89;
   --accent-hover: #8fc09e;
   --accent-soft: rgba(121, 173, 137, 0.15);
+  --table-head-bg: #202722;
+  --table-zebra: #1d221e;
+  --table-row-hover: #263129;
+  --table-row-highlight: #232d26;
 }
 html.dark[data-paper="indigo"] {
   --accent: #88a8cf;
   --accent-hover: #9dbbe0;
   --accent-soft: rgba(136, 168, 207, 0.15);
+  --table-head-bg: #20242b;
+  --table-zebra: #1c2026;
+  --table-row-hover: #262d38;
+  --table-row-highlight: #232933;
 }
 html.dark[data-paper="amber"] {
   --accent: #e4ba64;
   --accent-hover: #f0ca7d;
   --accent-soft: rgba(228, 186, 100, 0.15);
+  --table-head-bg: #28241d;
+  --table-zebra: #221f19;
+  --table-row-hover: #312b20;
+  --table-row-highlight: #2e281d;
 }
 
 /* Tailwind v4 主题桥接 */
@@ -1112,7 +1138,7 @@ tbody .j-table-fixed-right {
 }
 
 .j-table-row--highlight .j-table-fixed-right {
-  background-color: color-mix(in srgb, var(--accent) 9%, var(--card));
+  background-color: var(--table-row-highlight);
 }
 
 /* 统一细窄自定义滚动条 */
