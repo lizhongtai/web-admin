@@ -36,7 +36,7 @@ import {
 } from '@/api/attendance'
 import { requestAttendanceExport, getExportTasks, type ExportTaskItem } from '@/api/export'
 import { today, formatTimeRange, formatDateTimeShort, toUtcIso } from '@/utils/date'
-import { getAttendanceStatus, getScheduleStatus } from '@/constants/dicts'
+import { getAttendanceStatus, getScheduleStatus, getSignInType } from '@/constants/dicts'
 import { toast } from '@/composables/useToast'
 import type { AttendanceItem, ScheduleItem } from '@/types/api'
 
@@ -231,6 +231,14 @@ const qrToken = ref('')
 
 async function openQr() {
   if (!activeSchedule.value) return
+  if (activeSchedule.value.status !== 2) {
+    toast.warning(
+      activeSchedule.value.status === 1
+        ? '请先开始上课后再生成签到二维码'
+        : '仅进行中的课次可生成签到二维码'
+    )
+    return
+  }
   qrLoading.value = true
   try {
     const res = await createQrCode({ scheduleId: activeSchedule.value.id, expireSeconds: 600 })
@@ -434,11 +442,13 @@ function scheduleProgressPercent(s: ScheduleItem): number {
               <JButton
                 v-if="activeSchedule.status !== 4"
                 size="sm"
+                :disabled="activeSchedule.status !== 2"
+                :title="activeSchedule.status === 2 ? '生成本节动态签到二维码（学生/家长均可扫码）' : (activeSchedule.status === 1 ? '请先开始上课后再生成签到二维码' : '仅进行中的课次可生成签到二维码')"
                 :loading="qrLoading"
                 @click="openQr"
               >
                 <QrCode class="h-4 w-4" />
-                本节签到二维码
+                {{ activeSchedule.status === 2 ? '本节签到二维码' : (activeSchedule.status === 1 ? '开课后可生码' : '本节签到二维码') }}
               </JButton>
             </div>
           </div>
@@ -526,10 +536,16 @@ function scheduleProgressPercent(s: ScheduleItem): number {
                     {{ (item.studentName || '学').charAt(0) }}
                   </div>
                   <div class="min-w-0">
-                    <div class="flex items-center gap-2">
+                    <div class="flex flex-wrap items-center gap-1.5">
                       <span class="truncate text-sm font-bold text-ink">{{ item.studentName }}</span>
                       <JBadge :tone="getAttendanceStatus(item.status).tone" dot>
                         {{ getAttendanceStatus(item.status).label }}
+                      </JBadge>
+                      <JBadge
+                        v-if="(item.status === 1 || item.status === 2) && getSignInType(item.signInType, item.signInTypeName)"
+                        :tone="getSignInType(item.signInType, item.signInTypeName)!.tone"
+                      >
+                        {{ getSignInType(item.signInType, item.signInTypeName)!.label }}
                       </JBadge>
                     </div>
                     <div class="mt-0.5 text-[11px] text-ink-3">

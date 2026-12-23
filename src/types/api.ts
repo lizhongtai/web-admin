@@ -205,6 +205,8 @@ export interface ScheduleDetailItem extends ScheduleItem {
     status: number
     attendanceStatus: number
     signInTime?: string | null
+    signInType?: number
+    signInTypeName?: string
   }>
   changeLogs: Array<{
     changeType: number
@@ -260,6 +262,7 @@ export interface AttendanceItem {
   signInTime?: string
   signOutTime?: string
   signInType: number
+  signInTypeName?: string
   remark?: string
 }
 

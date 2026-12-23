@@ -70,7 +70,7 @@ import { getCourseOptions } from '@/api/course'
 import { getStudentOptions } from '@/api/student'
 import { signIn } from '@/api/attendance'
 import { today, parseTime, formatTimeRange, formatDateTimeShort, toUtcIso } from '@/utils/date'
-import { getScheduleStatus, getAttendanceStatus } from '@/constants/dicts'
+import { getScheduleStatus, getAttendanceStatus, getSignInType } from '@/constants/dicts'
 import { confirmAction, scheduleFuseUndo, toast } from '@/composables/useToast'
 import { toCourseSelectOptions, toStudentSelectOptions, toTeacherSelectOptions, genderAvatarTone, genderBadgeText, genderBadgeTone } from '@/utils/selectOptions'
 import type { ScheduleItem, ScheduleDetailItem } from '@/types/api'
@@ -1630,6 +1630,12 @@ async function submitScheduleHomework() {
               <div class="flex flex-wrap items-center gap-1.5">
                 <JBadge :tone="getAttendanceStatus(st.attendanceStatus).tone" dot>
                   {{ getAttendanceStatus(st.attendanceStatus).label }}
+                </JBadge>
+                <JBadge
+                  v-if="(st.attendanceStatus === 1 || st.attendanceStatus === 2) && getSignInType(st.signInType, st.signInTypeName)"
+                  :tone="getSignInType(st.signInType, st.signInTypeName)!.tone"
+                >
+                  {{ getSignInType(st.signInType, st.signInTypeName)!.label }}
                 </JBadge>
                 <JButton
                   v-if="st.attendanceStatus === 0 && detailData.status !== 4"
