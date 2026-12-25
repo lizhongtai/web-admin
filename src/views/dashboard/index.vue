@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useQuery } from '@tanstack/vue-query'
 import {
@@ -26,11 +26,37 @@ import { useThemeStore } from '@/stores/theme'
 import { formatTimeRange } from '@/utils/date'
 import { getScheduleStatus } from '@/constants/dicts'
 import { toast } from '@/composables/useToast'
+import { initSnowEffect, type SnowEffectHandle } from '@/utils/snowEffect'
 import type { AdminDashboard, ScheduleItem } from '@/types/api'
 
 const router = useRouter()
 const userStore = useUserStore()
 const themeStore = useThemeStore()
+
+const attendanceCardRef = ref<HTMLElement | null>(null)
+const todoCardRef = ref<HTMLElement | null>(null)
+let snowHandle: SnowEffectHandle | null = null
+
+onMounted(async () => {
+  await nextTick()
+  const targets = [attendanceCardRef.value, todoCardRef.value].filter(
+    (el): el is HTMLElement => el instanceof HTMLElement
+  )
+  if (targets.length) {
+    snowHandle = initSnowEffect(targets, {
+      zIndex: 25,
+      getBlockedTop: () => {
+        const header = document.querySelector('header')
+        return header ? header.getBoundingClientRect().bottom : 0
+      }
+    })
+  }
+})
+
+onBeforeUnmount(() => {
+  snowHandle?.destroy()
+  snowHandle = null
+})
 
 const greeting = computed(() => {
   const h = new Date().getHours()
@@ -307,7 +333,7 @@ const chartOption = computed(() => {
       <!-- 左侧主工作轨（col-span-8） -->
       <div class="space-y-6 lg:col-span-8">
         <!-- 雕塑级双材质宽幅画廊：左曜石黑香槟金出勤舱 × 右雪花白平滑折线图 -->
-        <div class="journal-card grid grid-cols-1 overflow-hidden !rounded-[24px] md:grid-cols-12">
+        <div ref="attendanceCardRef" class="journal-card grid grid-cols-1 overflow-hidden !rounded-[24px] md:grid-cols-12">
           <!-- 左：哑光曜石黑香槟金出勤舱 -->
           <div
             class="relative flex flex-col justify-between p-6 text-[#f6f2ea] md:col-span-4"
@@ -466,7 +492,7 @@ const chartOption = computed(() => {
       </div>
 
       <!-- 右侧通高 Studio Inspector 实时待办侧舱（col-span-4） -->
-      <aside class="rounded-[24px] border border-line-weak bg-card-warm/85 p-5 shadow-xs lg:col-span-4">
+      <aside ref="todoCardRef" class="rounded-[24px] border border-line-weak bg-card-warm/85 p-5 shadow-xs lg:col-span-4">
         <div class="mb-4 flex items-center justify-between">
           <div>
             <div class="font-mono text-[10px] font-semibold tracking-[0.16em] text-ink-3 uppercase">
