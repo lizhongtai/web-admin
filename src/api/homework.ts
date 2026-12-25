@@ -10,6 +10,26 @@ export interface HomeworkFileDto {
   size?: number
 }
 
+export interface HomeworkSubmissionItem {
+  id: number
+  submissionId?: number
+  homeworkStudentId: number
+  studentId: number
+  studentName: string
+  content?: string
+  submitTime?: string
+  status: number
+  score?: number | null
+  isLate?: boolean
+  comment?: string
+  signatureData?: string
+  hasFlower?: boolean
+  teacherName?: string
+  reviewedTime?: string
+  files?: HomeworkFileDto[]
+  [key: string]: unknown
+}
+
 export interface HomeworkDetailItem extends HomeworkItem {
   content?: string
   maxScore?: number
@@ -38,7 +58,7 @@ export function assignHomework(id: number, data: { studentIds: number[]; deadlin
 }
 
 export function getSubmissions(id: number) {
-  return http.get<Array<Record<string, unknown>>>(`/api/homeworks/${id}/submissions`)
+  return http.get<HomeworkSubmissionItem[]>(`/api/homeworks/${id}/submissions`)
 }
 
 export function reviewSubmission(

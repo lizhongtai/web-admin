@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref, watch } from 'vue'
 import { useQuery, useQueryClient } from '@tanstack/vue-query'
 import dayjs from 'dayjs'
 import {
@@ -10,11 +10,17 @@ import {
   Pencil,
   UserPlus,
   Download,
-  Paperclip,
   BookOpen,
   CalendarDays,
   RotateCcw,
-  RefreshCw
+  RefreshCw,
+  Play,
+  Volume2,
+  FileText,
+  ExternalLink,
+  ZoomIn,
+  Maximize2,
+  Image as ImageIcon
 } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
@@ -34,6 +40,7 @@ import JStarRating from '@/components/ui/JStarRating.vue'
 import JSignaturePad from '@/components/ui/JSignaturePad.vue'
 import JRichEditor from '@/components/ui/JRichEditor.vue'
 import JFileUploader, { type UploadedAttachment } from '@/components/ui/JFileUploader.vue'
+import JMediaLightbox from '@/components/ui/JMediaLightbox.vue'
 import {
   getHomeworks,
   getHomework,
@@ -42,8 +49,10 @@ import {
   assignHomework,
   getSubmissions,
   reviewSubmission,
-  deleteHomework
+  deleteHomework,
+  type HomeworkSubmissionItem
 } from '@/api/homework'
+import { groupSubmissionFiles, type MediaPreviewItem } from '@/utils/media'
 import { requestHomeworkExport } from '@/api/export'
 import { getCourseOptions } from '@/api/course'
 import { getStudentOptions } from '@/api/student'
@@ -265,11 +274,92 @@ async function handleDelete(row: HomeworkItem) {
 
 // 批改抽屉
 const reviewOpen = ref(false)
+const reviewBodyRef = ref<HTMLElement | null>(null)
 const reviewTarget = ref<(HomeworkItem & { maxScore?: number }) | null>(null)
-const { data: submissions, isLoading: loadingSubs, refetch: refetchSubs } = useQuery<Array<Record<string, any>>>({
+const { data: submissions, isLoading: loadingSubs, refetch: refetchSubs } = useQuery<HomeworkSubmissionItem[]>({
   queryKey: ['homework', 'subs', computed(() => reviewTarget.value?.id)],
   enabled: computed(() => reviewOpen.value && Boolean(reviewTarget.value?.id)),
   queryFn: () => getSubmissions(reviewTarget.value!.id)
+})
+
+// 全屏媒体灯箱预览
+const lightboxOpen = ref(false)
+const lightboxItems = ref<MediaPreviewItem[]>([])
+const lightboxIndex = ref(0)
+const lightboxTitle = ref('')
+
+function getSubmissionMedia(sub: HomeworkSubmissionItem) {
+  return groupSubmissionFiles(sub.files)
+}
+
+function docBadgeStyle(item: MediaPreviewItem): { label: string; cls: string } {
+  const name = item.fileName.toLowerCase()
+  if (item.kind === 'pdf' || name.endsWith('.pdf')) {
+    return { label: 'PDF', cls: 'border-rose-500/25 bg-rose-500/12 text-rose-700 dark:text-rose-300' }
+  }
+  if (/\.(docx?)$/.test(name)) {
+    return { label: 'DOC', cls: 'border-sky-500/25 bg-sky-500/12 text-sky-700 dark:text-sky-300' }
+  }
+  if (/\.(xlsx?|csv)$/.test(name)) {
+    return { label: 'XLS', cls: 'border-emerald-500/25 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300' }
+  }
+  if (/\.(pptx?)$/.test(name)) {
+    return { label: 'PPT', cls: 'border-orange-500/25 bg-orange-500/12 text-orange-700 dark:text-orange-300' }
+  }
+  return { label: 'FILE', cls: 'border-line-weak bg-paper-elevated text-ink-2' }
+}
+
+function openVisualLightbox(sub: HomeworkSubmissionItem, index: number) {
+  const media = getSubmissionMedia(sub)
+  if (!media.visuals.length) return
+  lightboxItems.value = media.visuals
+  lightboxIndex.value = Math.min(Math.max(0, index), media.visuals.length - 1)
+  lightboxTitle.value = `${sub.studentName || `学员 #${sub.studentId}`} · 提交附件`
+  lightboxOpen.value = true
+}
+
+function openPdfLightbox(sub: HomeworkSubmissionItem, docItem: MediaPreviewItem) {
+  lightboxItems.value = [docItem]
+  lightboxIndex.value = 0
+  lightboxTitle.value = `${sub.studentName || `学员 #${sub.studentId}`} · 文档预览`
+  lightboxOpen.value = true
+}
+
+function openSignatureLightbox(sub: HomeworkSubmissionItem) {
+  if (!sub.signatureData) return
+  lightboxItems.value = [
+    {
+      id: `sig-${sub.id}`,
+      url: sub.signatureData,
+      fileName: `${sub.studentName || '学员'} · 老师手写签阅`,
+      kind: 'image',
+      sizeText: ''
+    }
+  ]
+  lightboxIndex.value = 0
+  lightboxTitle.value = '批改手写签阅'
+  lightboxOpen.value = true
+}
+
+function pauseAllReviewAudios(exceptEl?: HTMLAudioElement | null) {
+  const root = reviewBodyRef.value
+  if (!root) return
+  root.querySelectorAll('audio').forEach((el) => {
+    if (el !== exceptEl && !el.paused) {
+      el.pause()
+    }
+  })
+}
+
+function handleAudioPlay(e: Event) {
+  const current = e.target as HTMLAudioElement | null
+  pauseAllReviewAudios(current)
+}
+
+watch(reviewOpen, (isOpen) => {
+  if (!isOpen) {
+    pauseAllReviewAudios(null)
+  }
 })
 
 const reviewMaxScore = computed(() => {
@@ -282,11 +372,11 @@ const teacherSigned = ref(false)
 const teacherSignatureData = ref('')
 const sigPadRef = ref<InstanceType<typeof JSignaturePad> | null>(null)
 
-function getSubKey(sub: Record<string, any>, fallbackIdx = 0): string {
+function getSubKey(sub: HomeworkSubmissionItem, fallbackIdx = 0): string {
   const hwId = reviewTarget.value?.id ?? 0
-  if (sub.studentId != null && sub.studentId !== '') return `${hwId}-stu-${sub.studentId}`
+  if (sub.studentId != null && String(sub.studentId) !== '') return `${hwId}-stu-${sub.studentId}`
   const sid = sub.submissionId ?? sub.id
-  if (sid != null && sid !== '' && Number(sid) !== 0) return `${hwId}-sub-${sid}`
+  if (sid != null && String(sid) !== '' && Number(sid) !== 0) return `${hwId}-sub-${sid}`
   return `${hwId}-idx-${fallbackIdx}-${sub.studentName || 'row'}`
 }
 
@@ -314,7 +404,7 @@ function scoreToStars(score: number): number {
   return 1
 }
 
-function onStarChange(sub: Record<string, any>, star: number, idx = 0) {
+function onStarChange(sub: HomeworkSubmissionItem, star: number, idx = 0) {
   const inp = ensureInput(sub, idx)
   inp.stars = star
   const max = reviewMaxScore.value
@@ -326,7 +416,7 @@ function onStarChange(sub: Record<string, any>, star: number, idx = 0) {
   }
 }
 
-function ensureInput(sub: Record<string, any>, idx = 0) {
+function ensureInput(sub: HomeworkSubmissionItem, idx = 0) {
   const key = getSubKey(sub, idx)
   if (!scoreInputs[key]) {
     const max = reviewMaxScore.value
@@ -342,7 +432,7 @@ function ensureInput(sub: Record<string, any>, idx = 0) {
   return scoreInputs[key]
 }
 
-async function submitReview(sub: Record<string, any>, idx = 0) {
+async function submitReview(sub: HomeworkSubmissionItem, idx = 0) {
   const id = Number(sub.submissionId ?? sub.id)
   if (!id) {
     toast.warning('该学员尚未提交作业记录，暂不可保存批改')
@@ -581,11 +671,16 @@ const columns: TableColumn<HomeworkItem>[] = [
     </JDialog>
 
     <!-- 批改抽屉 -->
-    <JDrawer v-model:open="reviewOpen" :title="reviewTarget?.title || '作业批改'" :subtitle="reviewTarget?.courseName">
+    <JDrawer
+      v-model:open="reviewOpen"
+      :title="reviewTarget?.title || '作业批改'"
+      :subtitle="reviewTarget?.courseName"
+      width="max-w-2xl"
+    >
       <div v-if="loadingSubs" class="space-y-3">
         <div v-for="n in 3" :key="n" class="h-24 animate-pulse rounded-2xl bg-paper-elevated/70" />
       </div>
-      <div v-else-if="submissions?.length" class="space-y-5">
+      <div v-else-if="submissions?.length" ref="reviewBodyRef" class="space-y-5">
         <div
           v-for="(sub, subIdx) in submissions"
           :key="getSubKey(sub, subIdx)"
@@ -602,18 +697,181 @@ const columns: TableColumn<HomeworkItem>[] = [
           </div>
           <p v-if="sub.content" class="text-xs leading-relaxed text-ink-2">{{ sub.content }}</p>
 
-          <div v-if="Array.isArray(sub.files) && sub.files.length" class="flex flex-wrap gap-2">
-            <a
-              v-for="(f, fi) in sub.files"
-              :key="f.id ?? fi"
-              :href="f.viewUrl || f.fileUrl || f.url"
-              target="_blank"
-              rel="noreferrer"
-              class="inline-flex items-center gap-1 rounded-lg border border-line-weak bg-paper/55 px-2.5 py-1 text-[11px] font-medium text-accent hover:underline"
-            >
-              <Paperclip class="h-3 w-3" />
-              {{ f.fileName || `附件 ${fi + 1}` }}
-            </a>
+          <!-- 提交附件富媒体预览区 -->
+          <div v-if="getSubmissionMedia(sub).all.length" class="space-y-3">
+            <!-- 图片 / 视频缩略图网格 -->
+            <div v-if="getSubmissionMedia(sub).visuals.length" class="space-y-2">
+              <div class="flex items-center justify-between text-[11px] text-ink-3">
+                <span class="inline-flex items-center gap-1 font-semibold text-ink-2">
+                  <ImageIcon class="h-3.5 w-3.5 text-accent" />
+                  图片 / 视频 · {{ getSubmissionMedia(sub).visuals.length }} 项
+                </span>
+                <span>点击全屏放大、滚轮锚点缩放与拖动</span>
+              </div>
+
+              <div
+                :class="
+                  getSubmissionMedia(sub).visuals.length === 1
+                    ? 'max-w-md'
+                    : 'grid grid-cols-2 gap-2.5 sm:grid-cols-3'
+                "
+              >
+                <button
+                  v-for="(item, vi) in getSubmissionMedia(sub).visuals"
+                  :key="`${item.id ?? vi}-${item.url}`"
+                  type="button"
+                  :title="`点击全屏预览：${item.fileName}`"
+                  class="group relative block w-full cursor-zoom-in overflow-hidden rounded-xl border border-line-weak bg-paper text-left shadow-2xs transition hover:border-accent/55 hover:shadow-md"
+                  :class="getSubmissionMedia(sub).visuals.length === 1 ? 'max-h-64 min-h-[140px]' : 'aspect-[4/3]'"
+                  @click="openVisualLightbox(sub, vi)"
+                >
+                  <template v-if="item.kind === 'image'">
+                    <img
+                      :src="item.url"
+                      :alt="item.fileName"
+                      loading="lazy"
+                      class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                      :class="getSubmissionMedia(sub).visuals.length === 1 ? 'max-h-64' : ''"
+                    />
+                    <div class="pointer-events-none absolute inset-0 flex items-center justify-center bg-[#181410]/0 transition duration-200 group-hover:bg-[#181410]/32">
+                      <span class="inline-flex scale-90 items-center gap-1 rounded-full bg-black/62 px-2.5 py-1 text-[11px] font-semibold text-white opacity-0 shadow-md backdrop-blur-sm transition duration-200 group-hover:scale-100 group-hover:opacity-100">
+                        <ZoomIn class="h-3.5 w-3.5" />
+                        全屏预览
+                      </span>
+                    </div>
+                  </template>
+                  <template v-else>
+                    <video
+                      :src="item.url"
+                      preload="metadata"
+                      muted
+                      playsinline
+                      class="h-full w-full object-cover"
+                    />
+                    <div class="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/28 transition group-hover:bg-black/42">
+                      <span class="flex h-10 w-10 items-center justify-center rounded-full border border-white/40 bg-black/55 text-white shadow-lg backdrop-blur-sm transition-transform duration-200 group-hover:scale-110">
+                        <Play class="h-4 w-4 translate-x-[1px] fill-current" />
+                      </span>
+                    </div>
+                    <span class="pointer-events-none absolute bottom-1.5 left-1.5 inline-flex items-center gap-1 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-xs">
+                      视频
+                    </span>
+                  </template>
+                  <div
+                    class="pointer-events-none absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/68 via-black/30 to-transparent px-2 pb-1.5 pt-4 text-[10px] font-medium text-white/95"
+                    :class="item.kind === 'video' ? 'pl-11' : ''"
+                  >
+                    {{ item.fileName }}
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <!-- 语音播放器 -->
+            <div v-if="getSubmissionMedia(sub).audios.length" class="space-y-2">
+              <div
+                v-for="(item, ai) in getSubmissionMedia(sub).audios"
+                :key="`${item.id ?? ai}-${item.url}`"
+                class="rounded-xl border border-line-weak bg-paper/65 p-2.5"
+              >
+                <div class="mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+                  <span class="inline-flex min-w-0 items-center gap-1.5 font-semibold text-ink">
+                    <Volume2 class="h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                    <span class="truncate" :title="item.fileName">{{ item.fileName }}</span>
+                  </span>
+                  <div class="flex shrink-0 items-center gap-2 text-ink-3">
+                    <span v-if="item.sizeText">{{ item.sizeText }}</span>
+                    <a
+                      :href="item.url"
+                      target="_blank"
+                      rel="noopener"
+                      class="inline-flex items-center gap-0.5 text-accent hover:underline"
+                      title="在新窗口打开"
+                    >
+                      <ExternalLink class="h-3 w-3" />
+                    </a>
+                  </div>
+                </div>
+                <audio
+                  controls
+                  preload="metadata"
+                  :src="item.url"
+                  class="h-8 w-full"
+                  @play="handleAudioPlay"
+                />
+              </div>
+            </div>
+
+            <!-- PDF 与文档附件 -->
+            <div v-if="getSubmissionMedia(sub).docs.length" class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <template v-for="(item, di) in getSubmissionMedia(sub).docs" :key="`${item.id ?? di}-${item.url}`">
+                <div
+                  v-if="item.kind === 'pdf'"
+                  class="group flex items-center gap-2.5 rounded-xl border border-line-weak bg-paper/60 p-2.5 transition hover:border-accent/45 hover:bg-card-warm/70"
+                >
+                  <button
+                    type="button"
+                    class="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
+                    @click="openPdfLightbox(sub, item)"
+                  >
+                    <div
+                      :class="docBadgeStyle(item).cls"
+                      class="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] font-black"
+                    >
+                      <FileText class="h-3.5 w-3.5" />
+                      <span class="mt-0.5 leading-none">{{ docBadgeStyle(item).label }}</span>
+                    </div>
+                    <div class="min-w-0 flex-1">
+                      <div class="truncate text-xs font-semibold text-ink group-hover:text-accent" :title="item.fileName">
+                        {{ item.fileName }}
+                      </div>
+                      <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
+                        <span v-if="item.sizeText">{{ item.sizeText }}</span>
+                        <span class="inline-flex items-center gap-0.5 text-accent">
+                          <Maximize2 class="h-2.5 w-2.5" /> 全屏预览
+                        </span>
+                      </div>
+                    </div>
+                  </button>
+                  <a
+                    :href="item.url"
+                    target="_blank"
+                    rel="noopener"
+                    class="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-3 transition hover:bg-paper hover:text-accent"
+                    title="新窗口打开"
+                  >
+                    <ExternalLink class="h-3.5 w-3.5" />
+                  </a>
+                </div>
+
+                <a
+                  v-else
+                  :href="item.url"
+                  target="_blank"
+                  rel="noopener"
+                  class="group flex items-center gap-2.5 rounded-xl border border-line-weak bg-paper/60 p-2.5 transition hover:border-accent/45 hover:bg-card-warm/70"
+                >
+                  <div
+                    :class="docBadgeStyle(item).cls"
+                    class="flex h-9 w-9 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] font-black"
+                  >
+                    <FileText class="h-3.5 w-3.5" />
+                    <span class="mt-0.5 leading-none">{{ docBadgeStyle(item).label }}</span>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-xs font-semibold text-ink group-hover:text-accent" :title="item.fileName">
+                      {{ item.fileName }}
+                    </div>
+                    <div class="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
+                      <span v-if="item.sizeText">{{ item.sizeText }}</span>
+                      <span class="inline-flex items-center gap-0.5 text-accent">
+                        打开 <ExternalLink class="h-2.5 w-2.5" />
+                      </span>
+                    </div>
+                  </div>
+                </a>
+              </template>
+            </div>
           </div>
 
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-paper/55 px-3.5 py-2.5">
@@ -669,7 +927,14 @@ const columns: TableColumn<HomeworkItem>[] = [
           </div>
           <div v-if="sub.signatureData" class="flex items-center gap-2 pt-1 text-xs text-ink-3">
             <span>已存签阅：</span>
-            <img :src="sub.signatureData" alt="老师签名" class="h-9 max-w-[140px] rounded border border-line-weak bg-white/70 object-contain px-1" />
+            <button
+              type="button"
+              class="cursor-zoom-in rounded border border-line-weak bg-white/75 px-1 transition hover:border-accent/55 hover:shadow-xs"
+              title="点击放大查看签阅"
+              @click="openSignatureLightbox(sub)"
+            >
+              <img :src="sub.signatureData" alt="老师签名" class="h-9 max-w-[140px] object-contain" />
+            </button>
           </div>
         </div>
 
@@ -691,5 +956,13 @@ const columns: TableColumn<HomeworkItem>[] = [
       </div>
       <JEmpty v-else compact title="暂无学员提交" description="学生提交作业后会第一时间出现在这里" />
     </JDrawer>
+
+    <!-- 全屏媒体预览灯箱 -->
+    <JMediaLightbox
+      v-model:open="lightboxOpen"
+      :items="lightboxItems"
+      :initial-index="lightboxIndex"
+      :title="lightboxTitle"
+    />
   </div>
 </template>

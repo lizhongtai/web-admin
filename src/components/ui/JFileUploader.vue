@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { UploadCloud, FileText, Image as ImageIcon, Film, Music, X, ExternalLink, Loader2 } from 'lucide-vue-next'
+import { UploadCloud, FileText, Image as ImageIcon, Film, Music, X, ExternalLink, Loader2, Maximize2 } from 'lucide-vue-next'
 import { uploadFile } from '@/api/file'
 import { toast } from '@/composables/useToast'
+import JMediaLightbox from '@/components/ui/JMediaLightbox.vue'
+import { detectMediaKind, normalizeMediaItem, resolveFileUrl, type MediaPreviewItem } from '@/utils/media'
 
 export interface UploadedAttachment {
   id: number
@@ -37,10 +39,55 @@ const fileInputRef = ref<HTMLInputElement | null>(null)
 const dragging = ref(false)
 const uploadingCount = ref(0)
 
+const lightboxOpen = ref(false)
+const lightboxItems = ref<MediaPreviewItem[]>([])
+const lightboxIndex = ref(0)
+
+function itemUrl(item: UploadedAttachment): string {
+  return resolveFileUrl(item.viewUrl || item.fileUrl)
+}
+
 function isImage(item: UploadedAttachment): boolean {
-  const mime = (item.mimeType || '').toLowerCase()
-  if (mime.startsWith('image/')) return true
-  return /\.(png|jpe?g|gif|webp|bmp)$/i.test(item.fileName || '')
+  return detectMediaKind(item.mimeType, item.fileName, itemUrl(item)) === 'image'
+}
+
+function canLightboxPreview(item: UploadedAttachment): boolean {
+  const url = itemUrl(item)
+  if (!url) return false
+  const kind = detectMediaKind(item.mimeType, item.fileName, url)
+  return kind === 'image' || kind === 'video' || kind === 'pdf'
+}
+
+function openPreview(item: UploadedAttachment) {
+  const url = itemUrl(item)
+  if (!url) return
+  const kind = detectMediaKind(item.mimeType, item.fileName, url)
+  if (kind === 'image' || kind === 'video') {
+    const visuals: MediaPreviewItem[] = []
+    let targetIdx = 0
+    props.modelValue.forEach((raw) => {
+      const normalized = normalizeMediaItem(raw)
+      if (!normalized || (normalized.kind !== 'image' && normalized.kind !== 'video')) return
+      if (raw === item || (raw.id != null && raw.id === item.id && normalized.url === url)) {
+        targetIdx = visuals.length
+      }
+      visuals.push(normalized)
+    })
+    if (visuals.length) {
+      lightboxItems.value = visuals
+      lightboxIndex.value = targetIdx
+      lightboxOpen.value = true
+      return
+    }
+  }
+  const single = normalizeMediaItem(item)
+  if (single && kind === 'pdf') {
+    lightboxItems.value = [single]
+    lightboxIndex.value = 0
+    lightboxOpen.value = true
+  } else {
+    window.open(url, '_blank', 'noopener')
+  }
 }
 
 function fileBadge(item: UploadedAttachment): { label: string; cls: string; kind: 'image' | 'video' | 'audio' | 'doc' } {
@@ -182,19 +229,20 @@ function removeAt(idx: number) {
         class="group/item flex items-center gap-2.5 rounded-xl border border-line-weak bg-card p-2.5 shadow-2xs transition hover:border-accent/40"
       >
         <!-- 图片缩略图或文件类型图标 -->
-        <a
-          v-if="isImage(item) && (item.viewUrl || item.fileUrl)"
-          :href="item.viewUrl || item.fileUrl"
-          target="_blank"
-          rel="noreferrer"
-          class="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-line-weak bg-paper"
+        <button
+          v-if="isImage(item) && itemUrl(item)"
+          type="button"
+          class="h-10 w-10 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-line-weak bg-paper transition hover:border-accent/60"
+          title="点击全屏预览"
+          @click="openPreview(item)"
         >
-          <img :src="item.viewUrl || item.fileUrl" :alt="item.fileName" class="h-full w-full object-cover" />
-        </a>
+          <img :src="itemUrl(item)" :alt="item.fileName" class="h-full w-full object-cover" />
+        </button>
         <div
           v-else
-          :class="fileBadge(item).cls"
-          class="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border text-[10px] font-black"
+          :class="[fileBadge(item).cls, canLightboxPreview(item) ? 'cursor-pointer hover:opacity-85' : '']"
+          class="flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border text-[10px] font-black transition"
+          @click="canLightboxPreview(item) && openPreview(item)"
         >
           <ImageIcon v-if="fileBadge(item).kind === 'image'" class="h-4 w-4" />
           <Film v-else-if="fileBadge(item).kind === 'video'" class="h-4 w-4" />
@@ -209,15 +257,23 @@ function removeAt(idx: number) {
           </div>
           <div class="mt-0.5 flex items-center gap-2 text-[11px] text-ink-3">
             <span v-if="formatSize(item.size)">{{ formatSize(item.size) }}</span>
+            <button
+              v-if="canLightboxPreview(item)"
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-0.5 text-accent hover:underline"
+              @click.stop="openPreview(item)"
+            >
+              预览 <Maximize2 class="h-2.5 w-2.5" />
+            </button>
             <a
-              v-if="item.viewUrl || item.fileUrl"
-              :href="item.viewUrl || item.fileUrl"
+              v-else-if="itemUrl(item)"
+              :href="itemUrl(item)"
               target="_blank"
-              rel="noreferrer"
+              rel="noopener"
               class="inline-flex items-center gap-0.5 text-accent hover:underline"
               @click.stop
             >
-              预览 <ExternalLink class="h-2.5 w-2.5" />
+              打开 <ExternalLink class="h-2.5 w-2.5" />
             </a>
           </div>
         </div>
@@ -232,5 +288,12 @@ function removeAt(idx: number) {
         </button>
       </div>
     </div>
+
+    <JMediaLightbox
+      v-model:open="lightboxOpen"
+      :items="lightboxItems"
+      :initial-index="lightboxIndex"
+      title="作业资料附件"
+    />
   </div>
 </template>

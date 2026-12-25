@@ -94,6 +94,10 @@ export default defineConfig({
       '/hangfire': {
         target: apiTarget,
         changeOrigin: true
+      },
+      '/uploads': {
+        target: apiTarget,
+        changeOrigin: true
       }
     }
   }
