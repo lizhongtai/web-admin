@@ -25,6 +25,8 @@ import {
   revokeNotice,
   setNoticeTop
 } from '@/api/notice'
+import { useUserStore } from '@/stores/user'
+import AppUpdatePushDrawer from './AppUpdatePushDrawer.vue'
 import { formatDateTimeShort } from '@/utils/date'
 import { sanitizeRichHtml } from '@/utils/sanitize'
 import { NOTICE_ROLE_OPTIONS } from '@/utils/selectOptions'
@@ -32,6 +34,8 @@ import { scheduleFuseUndo, toast } from '@/composables/useToast'
 import type { NoticeItem } from '@/types/api'
 
 const queryClient = useQueryClient()
+const userStore = useUserStore()
+const appUpdateOpen = ref(false)
 const page = ref(1)
 const pageSize = ref(10)
 const keyword = ref('')
@@ -238,6 +242,10 @@ function sanitizeNoticeHtml(raw?: string | null): string {
           ]"
           @update:model-value="page = 1"
         />
+        <JButton v-if="userStore.isAdmin" variant="secondary" @click="appUpdateOpen = true">
+          <Sparkles class="h-4 w-4" />
+          更新推送
+        </JButton>
         <JButton @click="openPublish">
           <Plus class="h-4 w-4" />
           发布通知
@@ -517,5 +525,8 @@ function sanitizeNoticeHtml(raw?: string | null): string {
         </div>
       </div>
     </JDrawer>
+
+    <!-- 小程序版本更新推送抽屉（A+B 双模式） -->
+    <AppUpdatePushDrawer v-model:open="appUpdateOpen" />
   </div>
 </template>
