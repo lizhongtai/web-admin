@@ -73,6 +73,7 @@ export class SnowEffectEngine implements SnowEffectHandle {
   private activeDrag: {
     pointerId: number
     ball: Snowball | null
+    snowman: Snowman | null
     layer: SnowLayer | null
     startX: number
     startY: number
@@ -83,6 +84,7 @@ export class SnowEffectEngine implements SnowEffectHandle {
     moved: boolean
     mergePair: SnowballPair | null
     scoopAccum: number
+    dragOffsetX: number
   } | null = null
 
   private readonly onResizeBound: () => void
@@ -299,6 +301,14 @@ export class SnowEffectEngine implements SnowEffectHandle {
     return null
   }
 
+  private findSnowmanAt(x: number, y: number): Snowman | null {
+    for (let i = this.snowmen.length - 1; i >= 0; i--) {
+      const m = this.snowmen[i]
+      if (!m.grounded && !m.falling && m.hitTest(x, y, 8)) return m
+    }
+    return null
+  }
+
   private findPairForBall(ballId: number): SnowballPair | null {
     for (const pair of this.contactPairs) {
       if (pair.aId === ballId || pair.bId === ballId) return pair
@@ -340,6 +350,7 @@ export class SnowEffectEngine implements SnowEffectHandle {
       this.activeDrag = {
         pointerId: e.pointerId,
         ball: hitBall,
+        snowman: null,
         layer: hitBall.layer,
         startX: x,
         startY: y,
@@ -349,20 +360,48 @@ export class SnowEffectEngine implements SnowEffectHandle {
         vxEst: 0,
         moved: false,
         mergePair: pair,
-        scoopAccum: 0
+        scoopAccum: 0,
+        dragOffsetX: 0
       }
       this.setCursor('grabbing')
       if (e.cancelable) e.preventDefault()
       return
     }
 
-    // 2. 检测是否按下目标元素顶部积雪带（准备铲雪滚雪球）
+    // 2. 检测是否点击在小雪人上（支持拖动、轻点摇晃与推落边缘）
+    const hitMan = this.findSnowmanAt(x, y)
+    if (hitMan) {
+      this.activeDrag = {
+        pointerId: e.pointerId,
+        ball: null,
+        snowman: hitMan,
+        layer: hitMan.layer,
+        startX: x,
+        startY: y,
+        lastX: x,
+        lastY: y,
+        lastTime: performance.now(),
+        vxEst: 0,
+        moved: false,
+        mergePair: null,
+        scoopAccum: 0,
+        dragOffsetX: hitMan.x - x
+      }
+      hitMan.squashX = 1.08
+      hitMan.squashY = 0.92
+      this.setCursor('grabbing')
+      if (e.cancelable) e.preventDefault()
+      return
+    }
+
+    // 3. 检测是否按下目标元素顶部积雪带（准备铲雪滚雪球）
     const layer = this.findLayerBandAt(x, y)
     if (!layer) return
 
     this.activeDrag = {
       pointerId: e.pointerId,
       ball: null,
+      snowman: null,
       layer,
       startX: x,
       startY: y,
@@ -372,7 +411,8 @@ export class SnowEffectEngine implements SnowEffectHandle {
       vxEst: 0,
       moved: false,
       mergePair: null,
-      scoopAccum: 0
+      scoopAccum: 0,
+      dragOffsetX: 0
     }
 
     // 如果按下的地方本身有雪，轻微铲起一点点并立即给出触感反馈
@@ -415,6 +455,10 @@ export class SnowEffectEngine implements SnowEffectHandle {
         this.setCursor('grab')
         return
       }
+      if (this.findSnowmanAt(x, y)) {
+        this.setCursor('grab')
+        return
+      }
       const layer = this.findLayerBandAt(x, y)
       if (layer && layer.hasSnowNear(x)) {
         this.setCursor('grab')
@@ -442,12 +486,17 @@ export class SnowEffectEngine implements SnowEffectHandle {
         // 一旦开始拖动，视为放弃本次点击合成
         drag.mergePair = null
       }
+      if (drag.snowman) {
+        drag.snowman.beingDragged = true
+        drag.snowman.falling = false
+        drag.snowman.grounded = false
+      }
     }
 
     drag.vxEst = drag.vxEst * 0.45 + (dx / (dtMs / 1000)) * 0.55
 
     // 若从积雪带拖出且尚未生成雪球：只要铲到足够雪量就生成新雪球
-    if (!drag.ball && drag.layer && drag.moved) {
+    if (!drag.ball && !drag.snowman && drag.layer && drag.moved) {
       const scooped = this.scoopAlongSegment(drag.layer, drag.lastX, x, this.cfg.scoopRadiusBase)
       drag.scoopAccum += scooped
       if (Math.abs(dx) > 1.5 && scooped > 0.2) {
@@ -528,6 +577,49 @@ export class SnowEffectEngine implements SnowEffectHandle {
       }
     }
 
+    // 拖动小雪人：贴雪面平滑移动 + 微倾惯性；拖出边缘立即释放翻滚掉落
+    if (drag.snowman && drag.snowman.beingDragged) {
+      const man = drag.snowman
+      const targetX = x + drag.dragOffsetX
+      const stepDx = targetX - man.x
+      man.x = targetX
+      man.vx = drag.vxEst
+      man.hitTiltVel += Math.max(-1.6, Math.min(1.6, -stepDx * 0.045))
+
+      if (man.layer) {
+        if (!man.layer.isWithinSupport(man.x, 4)) {
+          man.beingDragged = false
+          man.layer = null
+          man.falling = true
+          man.vy = 16
+          man.vx = Math.max(-420, Math.min(420, drag.vxEst * 0.72))
+          man.angularVel =
+            (man.vx >= 0 ? 1 : -1) * Math.max(2.2, Math.min(6.5, Math.abs(man.vx) * 0.02 + 2.4))
+          this.activeDrag = null
+          this.setCursor('')
+          return
+        }
+        man.y = man.layer.getSurfaceY(man.x) - man.rBody * 0.9
+        if (Math.abs(stepDx) > 2.2) {
+          this.snowfall.emitSplash(
+            man.x - Math.sign(stepDx || 1) * man.rBody * 0.55,
+            man.y + man.rBody * 0.72,
+            1,
+            {
+              speedMin: 30,
+              speedMax: 95,
+              angleMin: stepDx >= 0 ? -Math.PI * 0.95 : -Math.PI * 0.45,
+              angleMax: stepDx >= 0 ? -Math.PI * 0.45 : -Math.PI * 0.05,
+              radiusMin: 1.0,
+              radiusMax: 2.0
+            }
+          )
+        }
+      } else {
+        man.y = y
+      }
+    }
+
     drag.lastX = x
     drag.lastY = y
     drag.lastTime = now
@@ -542,6 +634,17 @@ export class SnowEffectEngine implements SnowEffectHandle {
     if (!drag.moved && drag.mergePair) {
       this.mergePairToSnowman(drag.mergePair)
       this.hoveredPairIds.clear()
+      this.setCursor('')
+      return
+    }
+
+    if (drag.snowman) {
+      drag.snowman.beingDragged = false
+      if (!drag.moved) {
+        drag.snowman.bump((Math.random() > 0.5 ? 1 : -1) * 55)
+      } else {
+        drag.snowman.vx = Math.max(-420, Math.min(420, drag.vxEst * 0.62))
+      }
       this.setCursor('')
       return
     }

@@ -166,6 +166,21 @@ export class Physics {
       m.hitTiltVel += springAcc * dt
       m.hitTilt += m.hitTiltVel * dt
 
+      if (m.beingDragged) {
+        if (m.layer) {
+          if (!m.layer.isWithinSupport(m.x, 4)) {
+            m.layer = null
+            m.falling = true
+            m.vy = 12
+            m.angularVel = (m.vx >= 0 ? 1 : -1) * clamp(Math.abs(m.vx) * 0.02 + 2.4, 2.2, 6.5)
+            m.beingDragged = false
+          } else {
+            m.y = m.layer.getSurfaceY(m.x) - m.rBody * 0.9
+          }
+        }
+        continue
+      }
+
       if (m.grounded) {
         m.meltTimer += dt
         if (m.meltTimer > this.cfg.meltDelay + 0.6) {
@@ -369,7 +384,7 @@ export class Physics {
     const overlap = minDist - dist
 
     const invB = b.beingDragged ? 0.08 : 1 / b.mass
-    const invM = 1 / m.mass
+    const invM = m.beingDragged ? 0.08 : 1 / m.mass
     const invSum = invB + invM
 
     b.x -= nx * overlap * (invB / invSum)
@@ -391,11 +406,19 @@ export class Physics {
       b.vx -= impX * invB
       if (b.falling) b.vy -= impY * invB
     }
-    m.vx += impX * invM
-    if (m.falling) m.vy += impY * invM
+    if (!m.beingDragged) {
+      m.vx += impX * invM
+      if (m.falling) m.vy += impY * invM
+    }
 
-    if (b.beingDragged) {
+    if (b.beingDragged && !m.beingDragged) {
       m.vx += (b.vx - m.vx) * 0.45
+    } else if (m.beingDragged && !b.beingDragged) {
+      b.vx += (m.vx - b.vx) * 0.45
+      if (b.layer && !b.layer.isWithinSupport(b.x, 2)) {
+        b.layer = null
+        b.falling = true
+      }
     }
 
     if (m.layer && !m.layer.isWithinSupport(m.x, 3)) {
@@ -423,8 +446,8 @@ export class Physics {
     const dist = Math.sqrt(distSq) || 0.001
     const nx = dx / dist
     const overlap = minDist - dist
-    const invA = 1 / a.mass
-    const invB = 1 / b.mass
+    const invA = a.beingDragged ? 0.08 : 1 / a.mass
+    const invB = b.beingDragged ? 0.08 : 1 / b.mass
     const invSum = invA + invB
 
     a.x -= nx * overlap * (invA / invSum)
@@ -435,8 +458,28 @@ export class Physics {
     if (velAlongNormal > 0) return
 
     const j = (-(1 + 0.45) * velAlongNormal) / invSum
-    a.vx -= j * nx * invA
-    b.vx += j * nx * invB
+    if (!a.beingDragged) a.vx -= j * nx * invA
+    if (!b.beingDragged) b.vx += j * nx * invB
+
+    if (a.beingDragged && !b.beingDragged) {
+      b.vx += (a.vx - b.vx) * 0.45
+      if (Math.abs(velAlongNormal) > 25) b.bump(j * nx * invB)
+      if (b.layer && !b.layer.isWithinSupport(b.x, 3)) {
+        b.layer = null
+        b.falling = true
+        b.vy = 10
+        b.angularVel = (b.vx >= 0 ? 1 : -1) * clamp(Math.abs(b.vx) * 0.025 + 2.8, 2.4, 7)
+      }
+    } else if (b.beingDragged && !a.beingDragged) {
+      a.vx += (b.vx - a.vx) * 0.45
+      if (Math.abs(velAlongNormal) > 25) a.bump(-j * nx * invA)
+      if (a.layer && !a.layer.isWithinSupport(a.x, 3)) {
+        a.layer = null
+        a.falling = true
+        a.vy = 10
+        a.angularVel = (a.vx >= 0 ? 1 : -1) * clamp(Math.abs(a.vx) * 0.025 + 2.8, 2.4, 7)
+      }
+    }
   }
 
   /**

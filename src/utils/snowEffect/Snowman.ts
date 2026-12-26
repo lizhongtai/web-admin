@@ -39,6 +39,7 @@ export class Snowman {
   public grounded = false
   public meltTimer = 0
   public opacity = 1
+  public beingDragged = false
   public rotation = 0
   public angularVel = 0
   public squashX = 1
@@ -89,6 +90,20 @@ export class Snowman {
     this.hitTiltVel += Math.max(-5.5, Math.min(5.5, impulseX * 0.03))
     this.squashX = 1.12
     this.squashY = 0.88
+  }
+
+  /** 同时判定身体圆与头部圆，点雪人任意部位都能抓稳 */
+  public hitTest(px: number, py: number, padding = 8): boolean {
+    const rb = this.rBody + padding
+    const dxB = px - this.x
+    const dyB = py - this.y
+    if (dxB * dxB + dyB * dyB <= rb * rb) return true
+
+    const headY = this.y - this.rBody * 0.72 - this.rHead * 0.74
+    const rh = this.rHead + padding
+    const dxH = px - this.x
+    const dyH = py - headY
+    return dxH * dxH + dyH * dyH <= rh * rh
   }
 
   public draw(ctx: CanvasRenderingContext2D, time: number): void {
