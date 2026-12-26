@@ -5,7 +5,7 @@ export function getScheduleAttendance(scheduleId: number) {
   return http.get<AttendanceItem[]>(`/api/attendance/schedule/${scheduleId}`)
 }
 
-export function signIn(data: { scheduleId: number; studentId?: number; status?: number }) {
+export function signIn(data: { scheduleId: number; studentId?: number; status?: number; signInTime?: string }) {
   return http.post<AttendanceItem>('/api/attendance/sign-in', data)
 }
 
@@ -13,7 +13,7 @@ export function signOut(data: { scheduleId: number; studentId?: number }) {
   return http.post<AttendanceItem>('/api/attendance/sign-out', data)
 }
 
-export function updateAttendance(id: number, data: { status: number; remark?: string; reason?: string }) {
+export function updateAttendance(id: number, data: { status: number; remark?: string; reason?: string; signInTime?: string }) {
   return http.put<AttendanceItem>(`/api/attendance/${id}`, data)
 }
 

@@ -24,6 +24,7 @@ import JBadge from '@/components/ui/JBadge.vue'
 import JDialog from '@/components/ui/JDialog.vue'
 import JDrawer from '@/components/ui/JDrawer.vue'
 import JEmpty from '@/components/ui/JEmpty.vue'
+import SignInTimeDialog from '@/components/attendance/SignInTimeDialog.vue'
 import { launchConfetti } from '@/utils/confetti'
 import { getSchedules } from '@/api/schedule'
 import {
@@ -158,8 +159,32 @@ function invalidateAttendanceRelated() {
   queryClient.invalidateQueries({ queryKey: ['students'] })
 }
 
+// 签到时间确认弹窗状态
+const signDialogOpen = ref(false)
+const signDialogMode = ref<'single' | 'batch'>('single')
+const signDialogItem = ref<AttendanceItem | null>(null)
+const signDialogStatus = ref(1)
+const signDialogEvent = ref<{ x: number; y: number } | undefined>(undefined)
+const signDialogSubmitting = ref(false)
+
+const signDialogStudentName = computed(() => {
+  if (signDialogMode.value === 'batch') {
+    const count = (attendanceList.value ?? []).filter((x) => !x.status || x.status === 0).length
+    return `${count} 名未签到学员`
+  }
+  return signDialogItem.value?.studentName || '学员'
+})
+
 async function markStatus(item: AttendanceItem, status: number, e?: MouseEvent) {
   if (item.status === status && item.id) return
+  if (status === 1 || status === 2) {
+    signDialogMode.value = 'single'
+    signDialogItem.value = item
+    signDialogStatus.value = status
+    signDialogEvent.value = e ? { x: e.clientX, y: e.clientY } : undefined
+    signDialogOpen.value = true
+    return
+  }
   updatingStudentId.value = item.studentId
   try {
     if (item.id) {
@@ -167,10 +192,7 @@ async function markStatus(item: AttendanceItem, status: number, e?: MouseEvent) 
     } else if (activeScheduleId.value) {
       await signIn({ scheduleId: activeScheduleId.value, studentId: item.studentId, status })
     }
-    toast.success(status === 1 ? `${item.studentName} 已到课签到` : `${item.studentName} 状态已更新`)
-    if (status === 1) {
-      launchConfetti(e ? { x: e.clientX, y: e.clientY } : undefined)
-    }
+    toast.success(`${item.studentName} 状态已更新`)
     refetch()
     invalidateAttendanceRelated()
   } finally {
@@ -180,32 +202,84 @@ async function markStatus(item: AttendanceItem, status: number, e?: MouseEvent) 
 
 async function handleBatchMarkPresent() {
   if (!activeScheduleId.value || batchSigning.value) return
-  const scheduleId = activeScheduleId.value
   const targets = (attendanceList.value ?? []).filter((x) => !x.status || x.status === 0)
   if (!targets.length) return
-  batchSigning.value = true
-  let succeededCount = 0
-  try {
-    for (const item of targets) {
-      if (item.id) {
-        await updateAttendance(item.id, { status: 1 })
-      } else {
-        await signIn({ scheduleId, studentId: item.studentId, status: 1 })
+  signDialogMode.value = 'batch'
+  signDialogItem.value = null
+  signDialogStatus.value = 1
+  signDialogEvent.value = undefined
+  signDialogOpen.value = true
+}
+
+async function handleConfirmSignDialog(payload: { signInTime: string; displayTime: string; isCustom: boolean }) {
+  if (!activeScheduleId.value || signDialogSubmitting.value) return
+  const scheduleId = activeScheduleId.value
+  signDialogSubmitting.value = true
+
+  if (signDialogMode.value === 'batch') {
+    const targets = (attendanceList.value ?? []).filter((x) => !x.status || x.status === 0)
+    if (!targets.length) {
+      signDialogSubmitting.value = false
+      signDialogOpen.value = false
+      return
+    }
+    batchSigning.value = true
+    let succeededCount = 0
+    try {
+      for (const item of targets) {
+        if (item.id) {
+          await updateAttendance(item.id, { status: 1, signInTime: payload.signInTime })
+        } else {
+          await signIn({ scheduleId, studentId: item.studentId, status: 1, signInTime: payload.signInTime })
+        }
+        succeededCount += 1
       }
-      succeededCount += 1
+      signDialogOpen.value = false
+      toast.success(`已为 ${targets.length} 名未签到学员一键签到（${payload.displayTime}）`)
+      launchConfetti()
+    } catch {
+      if (succeededCount > 0) {
+        toast.warning(`已成功标记 ${succeededCount}/${targets.length} 名学员到课，其余失败，请重试`)
+      }
+    } finally {
+      if (succeededCount > 0) {
+        refetch()
+        invalidateAttendanceRelated()
+      }
+      batchSigning.value = false
+      signDialogSubmitting.value = false
     }
-    toast.success(`已为 ${targets.length} 名未签到学员一键标记到课`)
-    launchConfetti()
-  } catch {
-    if (succeededCount > 0) {
-      toast.warning(`已成功标记 ${succeededCount}/${targets.length} 名学员到课，其余失败，请重试`)
+    return
+  }
+
+  const item = signDialogItem.value
+  if (!item) {
+    signDialogSubmitting.value = false
+    signDialogOpen.value = false
+    return
+  }
+  const status = signDialogStatus.value
+  updatingStudentId.value = item.studentId
+  try {
+    if (item.id) {
+      await updateAttendance(item.id, { status, signInTime: payload.signInTime })
+    } else {
+      await signIn({ scheduleId, studentId: item.studentId, status, signInTime: payload.signInTime })
     }
+    signDialogOpen.value = false
+    toast.success(
+      status === 1
+        ? `${item.studentName} 已到课签到（${payload.displayTime}）`
+        : `${item.studentName} 已记录迟到（${payload.displayTime}）`
+    )
+    if (status === 1) {
+      launchConfetti(signDialogEvent.value)
+    }
+    refetch()
+    invalidateAttendanceRelated()
   } finally {
-    if (succeededCount > 0) {
-      refetch()
-      invalidateAttendanceRelated()
-    }
-    batchSigning.value = false
+    updatingStudentId.value = null
+    signDialogSubmitting.value = false
   }
 }
 
@@ -713,5 +787,16 @@ function scheduleProgressPercent(s: ScheduleItem): number {
         <JEmpty v-else compact title="暂无导出任务" />
       </div>
     </JDrawer>
+
+    <SignInTimeDialog
+      v-model:open="signDialogOpen"
+      :student-name="signDialogStudentName"
+      :course-name="activeSchedule?.courseName"
+      :schedule-start-time="activeSchedule?.startTime"
+      :schedule-end-time="activeSchedule?.endTime"
+      :status-label="signDialogStatus === 2 ? '迟到签到' : '到课签到'"
+      :loading="signDialogSubmitting"
+      @confirm="handleConfirmSignDialog"
+    />
   </div>
 </template>

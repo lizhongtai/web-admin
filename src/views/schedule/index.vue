@@ -69,6 +69,7 @@ import { getTeacherOptions } from '@/api/teacher'
 import { getCourseOptions } from '@/api/course'
 import { getStudentOptions } from '@/api/student'
 import { signIn } from '@/api/attendance'
+import SignInTimeDialog from '@/components/attendance/SignInTimeDialog.vue'
 import { today, parseTime, formatTimeRange, formatDateTimeShort, toUtcIso } from '@/utils/date'
 import { getScheduleStatus, getAttendanceStatus, getSignInType } from '@/constants/dicts'
 import { confirmAction, scheduleFuseUndo, toast } from '@/composables/useToast'
@@ -403,11 +404,33 @@ function handleCancel(id: number) {
   })
 }
 
-async function handleQuickSign(scheduleId: number, studentId: number) {
-  await signIn({ scheduleId, studentId, status: 1 })
-  toast.success('已代签到')
-  refetchDetail()
-  invalidateSchedules()
+const quickSignOpen = ref(false)
+const quickSignSubmitting = ref(false)
+const quickSignTarget = ref<{ scheduleId: number; studentId: number; studentName: string } | null>(null)
+
+function handleQuickSign(scheduleId: number, studentId: number, studentName = '学员') {
+  quickSignTarget.value = { scheduleId, studentId, studentName }
+  quickSignOpen.value = true
+}
+
+async function confirmQuickSign(payload: { signInTime: string; displayTime: string; isCustom: boolean }) {
+  const target = quickSignTarget.value
+  if (!target || quickSignSubmitting.value) return
+  quickSignSubmitting.value = true
+  try {
+    await signIn({
+      scheduleId: target.scheduleId,
+      studentId: target.studentId,
+      status: 1,
+      signInTime: payload.signInTime
+    })
+    quickSignOpen.value = false
+    toast.success(`${target.studentName} 已代签到（${payload.displayTime}）`)
+    refetchDetail()
+    invalidateSchedules()
+  } finally {
+    quickSignSubmitting.value = false
+  }
 }
 
 // ====== 调课弹窗 ======
@@ -1641,7 +1664,7 @@ async function submitScheduleHomework() {
                   v-if="st.attendanceStatus === 0 && detailData.status !== 4"
                   size="xs"
                   variant="soft"
-                  @click="handleQuickSign(detailData.id, st.studentId)"
+                  @click="handleQuickSign(detailData.id, st.studentId, st.realName)"
                 >
                   代签
                 </JButton>
@@ -2358,5 +2381,16 @@ async function submitScheduleHomework() {
         <JButton :loading="makeupSaving" @click="submitMakeup">确认安排补课</JButton>
       </template>
     </JDrawer>
+
+    <SignInTimeDialog
+      v-model:open="quickSignOpen"
+      :student-name="quickSignTarget?.studentName || '学员'"
+      :course-name="detailData?.courseName"
+      :schedule-start-time="detailData?.startTime"
+      :schedule-end-time="detailData?.endTime"
+      status-label="老师代签"
+      :loading="quickSignSubmitting"
+      @confirm="confirmQuickSign"
+    />
   </div>
 </template>

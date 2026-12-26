@@ -49,6 +49,7 @@ import {
   assignHomework,
   getSubmissions,
   reviewSubmission,
+  reviewStudentHomework,
   deleteHomework,
   type HomeworkSubmissionItem
 } from '@/api/homework'
@@ -367,10 +368,33 @@ const reviewMaxScore = computed(() => {
   return m > 0 ? m : 100
 })
 
-const scoreInputs = reactive<Record<string, { score: string; stars: number; liked: boolean; comment: string }>>({})
+const scoreInputs = reactive<
+  Record<string, { score: string; stars: number; liked: boolean; comment: string; offlineSubmitted: boolean }>
+>({})
 const teacherSigned = ref(false)
 const teacherSignatureData = ref('')
 const sigPadRef = ref<InstanceType<typeof JSignaturePad> | null>(null)
+
+const OFFLINE_SUBMIT_MARKER = '【线下提交】'
+
+function isSubSubmitted(sub: HomeworkSubmissionItem): boolean {
+  const sid = Number(sub.submissionId ?? sub.id)
+  return sid > 0 && (Number(sub.status) >= 2 || Boolean(sub.submitTime))
+}
+
+function isSubReviewed(sub: HomeworkSubmissionItem): boolean {
+  return Number(sub.status) >= 3 || sub.score != null
+}
+
+function isSubOffline(sub: HomeworkSubmissionItem): boolean {
+  return Boolean(sub.isOffline) || String(sub.content || '').trim() === OFFLINE_SUBMIT_MARKER
+}
+
+function subDisplayContent(sub: HomeworkSubmissionItem): string {
+  const raw = String(sub.content || '')
+  if (isSubOffline(sub) && raw.trim() === OFFLINE_SUBMIT_MARKER) return ''
+  return raw
+}
 
 function getSubKey(sub: HomeworkSubmissionItem, fallbackIdx = 0): string {
   const hwId = reviewTarget.value?.id ?? 0
@@ -426,7 +450,8 @@ function ensureInput(sub: HomeworkSubmissionItem, idx = 0) {
       score: String(scoreNum),
       stars: scoreToStars(scoreNum),
       liked: Boolean(sub.hasFlower),
-      comment: sub.comment || ''
+      comment: sub.comment || '',
+      offlineSubmitted: false
     }
   }
   return scoreInputs[key]
@@ -434,24 +459,41 @@ function ensureInput(sub: HomeworkSubmissionItem, idx = 0) {
 
 async function submitReview(sub: HomeworkSubmissionItem, idx = 0) {
   const id = Number(sub.submissionId ?? sub.id)
-  if (!id) {
-    toast.warning('该学员尚未提交作业记录，暂不可保存批改')
+  const inp = ensureInput(sub, idx)
+  const isOfflineMode = !id || !isSubSubmitted(sub)
+  if (isOfflineMode && !inp.offlineSubmitted) {
+    toast.warning('该学员尚未线上提交，请先勾选「线下提交」再批改')
     return
   }
-  const inp = ensureInput(sub, idx)
   const numericScore = inp.score !== '' ? Number(inp.score) : undefined
   if (numericScore !== undefined && (numericScore < 0 || numericScore > reviewMaxScore.value)) {
     toast.warning(`分数需在 0 ~ ${reviewMaxScore.value} 之间`)
     return
   }
   const sigData = teacherSignatureData.value || sigPadRef.value?.getDataUrl() || undefined
-  await reviewSubmission(id, {
+  const payload = {
     score: numericScore,
     comment: inp.comment.trim() || undefined,
     signatureData: sigData,
     hasFlower: Boolean(inp.liked)
-  })
-  toast.success(inp.liked ? '批改结果已保存，并送出一朵小红花' : '批改结果已保存')
+  }
+  if (isOfflineMode) {
+    if (!reviewTarget.value?.id || !sub.studentId) {
+      toast.warning('缺少作业或学员信息，无法保存线下批改')
+      return
+    }
+    await reviewStudentHomework(reviewTarget.value.id, Number(sub.studentId), {
+      ...payload,
+      offlineSubmitted: true
+    })
+  } else {
+    await reviewSubmission(id, payload)
+  }
+  toast.success(
+    isOfflineMode
+      ? (inp.liked ? '已按线下提交保存批改，并送出一朵小红花' : '已按线下提交保存批改')
+      : (inp.liked ? '批改结果已保存，并送出一朵小红花' : '批改结果已保存')
+  )
   refetchSubs()
   queryClient.invalidateQueries({ queryKey: ['homework'] })
   queryClient.invalidateQueries({ queryKey: ['homeworks'] })
@@ -691,11 +733,46 @@ const columns: TableColumn<HomeworkItem>[] = [
               <JAvatar :name="sub.studentName" size="sm" tone="sky" fallback="学" />
               <span class="text-sm font-bold text-ink">{{ sub.studentName || `学员 #${sub.studentId}` }}</span>
             </div>
-            <JBadge :tone="sub.status >= 3 || sub.score != null ? 'green' : 'yellow'">
-              {{ sub.status >= 3 || sub.score != null ? `已批改 · ${sub.score ?? '已阅'}${sub.score != null ? ' / ' + reviewMaxScore : ''}` : '待批改' }}
-            </JBadge>
+            <div class="flex shrink-0 items-center gap-1.5">
+              <JBadge v-if="isSubOffline(sub)" tone="blue">线下提交</JBadge>
+              <JBadge v-if="isSubReviewed(sub)" tone="green">
+                已批改 · {{ sub.score ?? '已阅' }}{{ sub.score != null ? ' / ' + reviewMaxScore : '' }}
+              </JBadge>
+              <JBadge v-else-if="isSubSubmitted(sub)" tone="yellow">待批改</JBadge>
+              <JBadge v-else tone="neutral">未提交</JBadge>
+            </div>
           </div>
-          <p v-if="sub.content" class="text-xs leading-relaxed text-ink-2">{{ sub.content }}</p>
+
+          <!-- 未线上提交：勾选「线下提交」即可直接批改 -->
+          <label
+            v-if="!isSubSubmitted(sub)"
+            class="flex cursor-pointer items-start gap-2.5 rounded-xl border border-dashed px-3.5 py-2.5 transition"
+            :class="
+              ensureInput(sub, subIdx).offlineSubmitted
+                ? 'border-sk-blue/55 bg-sk-blue-face/45'
+                : 'border-line-weak bg-paper/60 hover:border-sk-blue/35'
+            "
+          >
+            <input
+              v-model="ensureInput(sub, subIdx).offlineSubmitted"
+              type="checkbox"
+              class="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#3d6b99]"
+            />
+            <div class="min-w-0">
+              <div class="text-xs font-bold text-ink">线下提交</div>
+              <div class="mt-0.5 text-[11px] leading-relaxed text-ink-3">
+                该学员尚未线上提交，勾选「线下提交」后可直接打分、送小红花并保存批改
+              </div>
+            </div>
+          </label>
+
+          <p v-if="subDisplayContent(sub)" class="text-xs leading-relaxed text-ink-2">{{ subDisplayContent(sub) }}</p>
+          <div
+            v-else-if="isSubOffline(sub) && !getSubmissionMedia(sub).all.length"
+            class="rounded-xl border border-dashed border-sk-blue/30 bg-sk-blue-face/35 px-3 py-2 text-[11px] font-medium text-sk-blue"
+          >
+            已按线下提交登记，无线上提交附件
+          </div>
 
           <!-- 提交附件富媒体预览区 -->
           <div v-if="getSubmissionMedia(sub).all.length" class="space-y-3">
@@ -874,6 +951,7 @@ const columns: TableColumn<HomeworkItem>[] = [
             </div>
           </div>
 
+          <template v-if="isSubSubmitted(sub) || ensureInput(sub, subIdx).offlineSubmitted">
           <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-paper/55 px-3.5 py-2.5">
             <div class="flex flex-wrap items-center gap-3">
               <JStarRating
@@ -921,10 +999,11 @@ const columns: TableColumn<HomeworkItem>[] = [
             />
             <div class="flex justify-end">
               <JButton size="sm" @click="submitReview(sub, subIdx)">
-                {{ sub.status >= 3 || sub.score != null ? '更新批改' : '保存批改' }}
+                {{ !isSubSubmitted(sub) ? '按线下提交保存批改' : (isSubReviewed(sub) ? '更新批改' : '保存批改') }}
               </JButton>
             </div>
           </div>
+          </template>
           <div v-if="sub.signatureData" class="flex items-center gap-2 pt-1 text-xs text-ink-3">
             <span>已存签阅：</span>
             <button

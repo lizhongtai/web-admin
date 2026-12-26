@@ -24,6 +24,7 @@ export interface HomeworkSubmissionItem {
   comment?: string
   signatureData?: string
   hasFlower?: boolean
+  isOffline?: boolean
   teacherName?: string
   reviewedTime?: string
   files?: HomeworkFileDto[]
@@ -63,9 +64,17 @@ export function getSubmissions(id: number) {
 
 export function reviewSubmission(
   submissionId: number,
-  data: { score?: number; comment?: string; signatureData?: string; hasFlower?: boolean }
+  data: { score?: number; comment?: string; signatureData?: string; hasFlower?: boolean; offlineSubmitted?: boolean }
 ) {
   return http.post<boolean>(`/api/homeworks/submissions/${submissionId}/review`, data)
+}
+
+export function reviewStudentHomework(
+  homeworkId: number,
+  studentId: number,
+  data: { score?: number; comment?: string; signatureData?: string; hasFlower?: boolean; offlineSubmitted?: boolean }
+) {
+  return http.post<number>(`/api/homeworks/${homeworkId}/students/${studentId}/review`, data)
 }
 
 /** 删除作业（老师本人或管理员）：整链软删 */
