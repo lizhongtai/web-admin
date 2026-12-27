@@ -182,6 +182,7 @@ export interface ScheduleItem {
   remark?: string
   studentCount: number
   signedCount: number
+  homeworkId?: number | null
   students: Array<{
     id: number
     studentNo: string
@@ -266,6 +267,16 @@ export interface AttendanceItem {
   remark?: string
 }
 
+export interface HomeworkStudentPreviewItem {
+  studentId: number
+  realName: string
+  avatarUrl?: string | null
+  /** 1=未交, 2=已交待批, 3=已批改 */
+  status: number
+  isLate?: boolean
+  submitTime?: string | null
+}
+
 export interface HomeworkItem {
   id: number
   title: string
@@ -274,8 +285,20 @@ export interface HomeworkItem {
   deadline?: string
   status: number
   submittedCount: number
+  reviewedCount?: number
+  lateCount?: number
   studentCount: number
   createdTime: string
+  scheduleId?: number | null
+  scheduleStartTime?: string | null
+  scheduleEndTime?: string | null
+  scheduleTeacherName?: string | null
+  teacherName?: string | null
+  scoreEnabled?: boolean
+  maxScore?: number | null
+  contentPreview?: string | null
+  fileCount?: number
+  studentPreviews?: HomeworkStudentPreviewItem[]
 }
 
 export interface KnowledgeMastery {

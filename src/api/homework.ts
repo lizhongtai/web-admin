@@ -36,6 +36,7 @@ export interface HomeworkDetailItem extends HomeworkItem {
   maxScore?: number
   scoreEnabled?: boolean
   files?: HomeworkFileDto[]
+  students?: Array<{ studentId: number; realName: string; status: number }>
 }
 
 export function getHomeworks(params: PagedQuery & { courseId?: number; status?: number }) {

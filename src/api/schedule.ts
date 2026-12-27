@@ -17,6 +17,7 @@ export interface ScheduleQuery extends PagedQuery {
   teacherId?: number
   teacherIds?: string
   status?: number
+  desc?: boolean
 }
 
 export function getSchedules(params: ScheduleQuery) {

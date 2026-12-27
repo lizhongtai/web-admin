@@ -22,10 +22,14 @@ const props = withDefaults(
   defineProps<{
     modelValue: number[]
     options: PickerPerson[]
+    lockedIds?: number[]
+    lockedLabel?: string
     emptyText?: string
     searchPlaceholder?: string
   }>(),
   {
+    lockedIds: () => [],
+    lockedLabel: '已分配',
     emptyText: '未选择人员',
     searchPlaceholder: '搜索姓名或编号…'
   }
@@ -46,21 +50,51 @@ function avatarBg(person: PickerPerson): string {
   return palette[safeId % palette.length]
 }
 
-const selectedPeople = computed(() =>
-  props.modelValue
-    .map((id) => props.options.find((o) => o.id === id))
+const lockedIdSet = computed(() => new Set((props.lockedIds ?? []).map(Number)))
+
+const lockedPeople = computed(() =>
+  (props.lockedIds ?? [])
+    .map((id) => props.options.find((o) => o.id === Number(id)))
     .filter((x): x is PickerPerson => Boolean(x))
 )
 
+const addedPeople = computed(() =>
+  props.modelValue
+    .filter((id) => !lockedIdSet.value.has(Number(id)))
+    .map((id) => props.options.find((o) => o.id === Number(id)))
+    .filter((x): x is PickerPerson => Boolean(x))
+)
+
+const combinedPeople = computed(() => [
+  ...lockedPeople.value.map((p) => ({ ...p, locked: true })),
+  ...addedPeople.value.map((p) => ({ ...p, locked: false }))
+])
+
 const filtered = computed(() => {
   const kw = keyword.value.trim().toLowerCase()
-  if (!kw) return props.options
-  return props.options.filter(
-    (o) => o.label.toLowerCase().includes(kw) || (o.hint && o.hint.toLowerCase().includes(kw))
-  )
+  const base = kw
+    ? props.options.filter(
+        (o) => o.label.toLowerCase().includes(kw) || (o.hint && o.hint.toLowerCase().includes(kw))
+      )
+    : props.options
+  if (!lockedIdSet.value.size) return base
+  return [...base].sort((a, b) => {
+    const la = lockedIdSet.value.has(a.id) ? 0 : 1
+    const lb = lockedIdSet.value.has(b.id) ? 0 : 1
+    return la - lb
+  })
 })
 
+function isLocked(id: number): boolean {
+  return lockedIdSet.value.has(Number(id))
+}
+
+function isChecked(id: number): boolean {
+  return isLocked(id) || props.modelValue.includes(id)
+}
+
 function toggle(id: number) {
+  if (isLocked(id)) return
   const next = [...props.modelValue]
   const idx = next.indexOf(id)
   if (idx === -1) next.push(id)
@@ -73,37 +107,52 @@ function toggle(id: number) {
   <div class="space-y-2.5">
     <!-- 原版 44px 高、圆角 20px 深靛蓝叠放胶囊 -->
     <div class="flex min-h-[44px] items-center justify-between gap-2 rounded-[20px] bg-[#28235E] px-3.5 py-1.5 text-white shadow-sm transition-all duration-220">
-      <div v-if="selectedPeople.length" class="flex items-center">
+      <div v-if="combinedPeople.length" class="flex min-w-0 items-center">
         <TransitionGroup name="avatar-drop" tag="div" class="flex items-center">
           <button
-            v-for="(p, idx) in selectedPeople.slice(0, 8)"
-            :key="p.id"
+            v-for="(p, idx) in combinedPeople.slice(0, 8)"
+            :key="`${p.locked ? 'l' : 'a'}-${p.id}`"
             type="button"
-            :title="`点击移除 ${p.label}`"
-            class="relative flex h-[28px] w-[28px] shrink-0 cursor-pointer items-center justify-center rounded-full border-2 border-[#28235E] text-[11px] font-bold text-white shadow-xs transition-transform hover:z-20 hover:scale-115"
+            :title="p.locked ? `${p.label}（${lockedLabel}）` : `点击移除 ${p.label}`"
+            class="relative flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border-2 border-[#28235E] text-[11px] font-bold text-white shadow-xs transition-transform hover:z-20 hover:scale-115"
+            :class="p.locked ? 'cursor-default opacity-90' : 'cursor-pointer'"
             :style="{
               backgroundColor: avatarBg(p),
               marginLeft: idx === 0 ? '0px' : '-10px',
               zIndex: 20 - idx
             }"
-            @click="toggle(p.id)"
+            @click="!p.locked && toggle(p.id)"
           >
             {{ p.label.charAt(0) }}
           </button>
         </TransitionGroup>
-        <span class="num-tabular ml-2.5 text-xs font-semibold text-white/85">
-          {{ selectedPeople.length }} 人
+        <span
+          v-if="combinedPeople.length > 8"
+          class="num-tabular relative z-10 -ml-2.5 flex h-[28px] w-[28px] shrink-0 items-center justify-center rounded-full border-2 border-[#28235E] bg-white/20 text-[10px] font-bold text-white"
+        >
+          +{{ combinedPeople.length - 8 }}
+        </span>
+        <span class="num-tabular ml-2.5 truncate text-xs font-semibold text-white/85">
+          <template v-if="lockedPeople.length && addedPeople.length">
+            已选 {{ lockedPeople.length }} · 新增 +{{ addedPeople.length }} 人
+          </template>
+          <template v-else-if="lockedPeople.length">
+            已选 {{ lockedPeople.length }} 人
+          </template>
+          <template v-else>
+            {{ addedPeople.length }} 人
+          </template>
         </span>
       </div>
       <span v-else class="text-xs font-medium text-white/60">{{ emptyText }}</span>
 
       <button
-        v-if="selectedPeople.length"
+        v-if="addedPeople.length"
         type="button"
-        class="inline-flex cursor-pointer items-center gap-0.5 rounded-full bg-white/12 px-2 py-0.5 text-[10px] text-white/80 hover:bg-white/22"
+        class="inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded-full bg-white/12 px-2 py-0.5 text-[10px] text-white/80 hover:bg-white/22"
         @click="emit('update:modelValue', [])"
       >
-        <X class="h-3 w-3" /> 清空
+        <X class="h-3 w-3" /> {{ lockedPeople.length ? '清空新增' : '清空' }}
       </button>
     </div>
 
@@ -118,15 +167,16 @@ function toggle(id: number) {
           class="h-7.5 w-full rounded-lg bg-paper/75 pl-8 pr-2 text-xs text-ink outline-none placeholder:text-ink-3"
         />
       </div>
-      <div class="max-h-40 space-y-1 overflow-y-auto">
+      <div class="max-h-48 space-y-1 overflow-y-auto">
         <button
           v-for="st in filtered"
           :key="st.id"
           type="button"
-          class="flex w-full cursor-pointer items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition-colors hover:bg-paper-elevated"
+          class="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left text-xs transition-colors"
+          :class="isLocked(st.id) ? 'cursor-default bg-paper/65 opacity-85' : 'cursor-pointer hover:bg-paper-elevated'"
           @click="toggle(st.id)"
         >
-          <span class="flex items-center gap-2.5 min-w-0">
+          <span class="flex min-w-0 items-center gap-2.5">
             <span
               class="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
               :style="{ backgroundColor: avatarBg(st) }"
@@ -135,18 +185,24 @@ function toggle(id: number) {
             </span>
             <span class="truncate font-semibold text-ink">{{ st.label }}</span>
             <span v-if="st.hint" class="truncate text-[10px] text-ink-3">{{ st.hint }}</span>
+            <span
+              v-if="isLocked(st.id)"
+              class="shrink-0 rounded-full border border-sk-green/30 bg-sk-green-face px-1.5 py-0.5 text-[10px] font-bold text-sk-green"
+            >
+              {{ lockedLabel }}
+            </span>
           </span>
           <span
             class="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-all duration-200"
             style="transition-timing-function: var(--ease-spring)"
             :style="
-              modelValue.includes(st.id)
+              isChecked(st.id)
                 ? { backgroundColor: avatarBg(st), borderColor: avatarBg(st) }
                 : {}
             "
-            :class="modelValue.includes(st.id) ? 'scale-105 text-white' : 'border-line-strong bg-transparent'"
+            :class="isChecked(st.id) ? 'scale-105 text-white' : 'border-line-strong bg-transparent'"
           >
-            <Check v-if="modelValue.includes(st.id)" class="h-3 w-3" />
+            <Check v-if="isChecked(st.id)" class="h-3 w-3" />
           </span>
         </button>
       </div>

@@ -20,7 +20,10 @@ import {
   ExternalLink,
   ZoomIn,
   Maximize2,
-  Image as ImageIcon
+  Image as ImageIcon,
+  Check,
+  Users,
+  Clock
 } from 'lucide-vue-next'
 import JPageHeader from '@/components/ui/JPageHeader.vue'
 import JButton from '@/components/ui/JButton.vue'
@@ -31,6 +34,7 @@ import JAvatarStackPicker from '@/components/ui/JAvatarStackPicker.vue'
 import JTextarea from '@/components/ui/JTextarea.vue'
 import JBadge from '@/components/ui/JBadge.vue'
 import JAvatar from '@/components/ui/JAvatar.vue'
+import JAvatarCard from '@/components/ui/JAvatarCard.vue'
 import JDataTable, { type TableColumn } from '@/components/ui/JDataTable.vue'
 import JDrawer from '@/components/ui/JDrawer.vue'
 import JDialog from '@/components/ui/JDialog.vue'
@@ -41,6 +45,7 @@ import JSignaturePad from '@/components/ui/JSignaturePad.vue'
 import JRichEditor from '@/components/ui/JRichEditor.vue'
 import JFileUploader, { type UploadedAttachment } from '@/components/ui/JFileUploader.vue'
 import JMediaLightbox from '@/components/ui/JMediaLightbox.vue'
+import HomeworkProgressPopover from '@/components/homework/HomeworkProgressPopover.vue'
 import {
   getHomeworks,
   getHomework,
@@ -56,11 +61,12 @@ import {
 import { groupSubmissionFiles, type MediaPreviewItem } from '@/utils/media'
 import { requestHomeworkExport } from '@/api/export'
 import { getCourseOptions } from '@/api/course'
+import { getSchedules } from '@/api/schedule'
 import { getStudentOptions } from '@/api/student'
-import { formatDate, formatDateTimeShort, toUtcIso } from '@/utils/date'
-import { toCourseSelectOptions } from '@/utils/selectOptions'
+import { formatDate, formatDateTimeShort, formatDayWithWeek, formatTimeRange, toUtcIso } from '@/utils/date'
+import { genderAvatarTone, toCourseSelectOptions } from '@/utils/selectOptions'
 import { confirmAction, toast } from '@/composables/useToast'
-import type { HomeworkItem } from '@/types/api'
+import type { HomeworkItem, HomeworkStudentPreviewItem, ScheduleItem } from '@/types/api'
 
 const queryClient = useQueryClient()
 const page = ref(1)
@@ -89,6 +95,14 @@ const { data: studentOpts } = useQuery({
 
 const courseSelectOptions = computed(() => toCourseSelectOptions(courseOpts.value))
 
+const studentOptsMap = computed(() => {
+  const m = new Map<number, { studentNo?: string; gender?: number }>()
+  for (const s of studentOpts.value ?? []) {
+    m.set(Number(s.id), { studentNo: s.studentNo, gender: s.gender })
+  }
+  return m
+})
+
 const studentPickerOptions = computed(() =>
   (studentOpts.value ?? []).map((s) => ({
     id: Number(s.id),
@@ -97,6 +111,43 @@ const studentPickerOptions = computed(() =>
     gender: s.gender
   }))
 )
+
+function hwStatusBadgeText(status: number): string {
+  if (status >= 3) return '已批改'
+  if (status >= 2) return '待批改'
+  return '未提交'
+}
+
+function hwStatusBadgeTone(status: number): 'green' | 'yellow' | 'neutral' {
+  if (status >= 3) return 'green'
+  if (status >= 2) return 'yellow'
+  return 'neutral'
+}
+
+function hwStudentMeta(stu: HomeworkStudentPreviewItem) {
+  const rows: Array<{ label: string; value?: string | number | null }> = [
+    { label: '作业状态', value: hwStatusBadgeText(stu.status) }
+  ]
+  if (stu.submitTime) {
+    rows.push({ label: '提交时间', value: formatDateTimeShort(stu.submitTime) })
+  }
+  if (stu.status >= 2 && stu.isLate) {
+    rows.push({ label: '提交标记', value: '迟交 / 补交' })
+  }
+  return rows
+}
+
+function lessonDateRangeText(start?: string | null, end?: string | null): string {
+  if (!start) return ''
+  return `${formatDayWithWeek(start)} ${formatTimeRange(start, end, '')}`.trim()
+}
+
+function scheduleStudentsSummary(s: ScheduleItem): string {
+  const list = s.students ?? []
+  if (!list.length) return s.studentCount ? `${s.studentCount} 位学员` : '暂未关联学员'
+  const names = list.slice(0, 3).map((x) => x.realName).filter(Boolean).join('、')
+  return list.length > 3 ? `${names} 等 ${list.length} 人` : `${names}（${list.length} 人）`
+}
 
 const { data: listRes, isLoading, isFetching, refetch } = useQuery({
   queryKey: ['homework', page, pageSize, keyword, courseFilter],
@@ -119,39 +170,102 @@ const createOpen = ref(false)
 const saving = ref(false)
 const loadingEditDetail = ref(false)
 const editingId = ref<number | null>(null)
+const scheduleKeyword = ref('')
+const editingLessonInfo = ref<{
+  courseName: string
+  timeText: string
+  teacherName: string
+  studentCount?: number
+} | null>(null)
 const form = reactive({
   title: '',
   courseId: undefined as number | undefined,
+  scheduleId: undefined as number | undefined,
   content: '',
   deadline: '',
   maxScore: 100,
   files: [] as UploadedAttachment[]
 })
 
+// 仅查询已上完(status=3)的课次，再过滤掉已布置作业的课次
+const {
+  data: completedSchedulesRes,
+  isLoading: loadingCompletedSchedules,
+  refetch: refetchCompletedSchedules
+} = useQuery({
+  queryKey: ['schedules', 'completed-for-homework'],
+  enabled: computed(() => createOpen.value && !editingId.value),
+  queryFn: () => getSchedules({ status: 3, desc: true, page: 1, pageSize: 100 })
+})
+
+const availableSchedules = computed<ScheduleItem[]>(() => {
+  const list = (completedSchedulesRes.value?.items ?? []).filter(
+    (s) => Number(s.status) === 3 && !s.homeworkId
+  )
+  const kw = scheduleKeyword.value.trim().toLowerCase()
+  if (!kw) return list
+  return list.filter((s) => {
+    const timeText = lessonDateRangeText(s.startTime, s.endTime).toLowerCase()
+    const stuNames = (s.students ?? []).map((x) => x.realName || '').join(' ').toLowerCase()
+    return (
+      (s.courseName || '').toLowerCase().includes(kw) ||
+      (s.teacherName || '').toLowerCase().includes(kw) ||
+      timeText.includes(kw) ||
+      stuNames.includes(kw)
+    )
+  })
+})
+
+const selectedSchedule = computed<ScheduleItem | null>(() => {
+  if (!form.scheduleId) return null
+  return (completedSchedulesRes.value?.items ?? []).find((s) => s.id === form.scheduleId) ?? null
+})
+
 const selectedCourseName = computed(() => {
+  if (editingId.value && editingLessonInfo.value?.courseName) return editingLessonInfo.value.courseName
+  if (selectedSchedule.value?.courseName) return selectedSchedule.value.courseName
   if (!form.courseId) return ''
   return (courseOpts.value ?? []).find((c) => Number(c.id) === Number(form.courseId))?.courseName || ''
 })
 
+function pickSchedule(s: ScheduleItem) {
+  form.scheduleId = s.id
+  form.courseId = s.courseId
+}
+
 function openCreate() {
   editingId.value = null
+  editingLessonInfo.value = null
+  scheduleKeyword.value = ''
   form.title = ''
   form.courseId = undefined
+  form.scheduleId = undefined
   form.content = ''
   form.deadline = dayjs().add(3, 'day').format('YYYY-MM-DD')
   form.maxScore = 100
   form.files = []
   createOpen.value = true
+  nextTick(() => {
+    refetchCompletedSchedules()
+  })
 }
 
 async function openEdit(row: HomeworkItem) {
   editingId.value = row.id
+  scheduleKeyword.value = ''
   form.title = row.title
   form.courseId = row.courseId
+  form.scheduleId = row.scheduleId ?? undefined
   form.content = (row as HomeworkItem & { content?: string }).content || ''
   form.deadline = row.deadline ? formatDate(row.deadline, '') : ''
-  form.maxScore = Number((row as HomeworkItem & { maxScore?: number }).maxScore ?? 100) || 100
+  form.maxScore = Number(row.maxScore ?? 100) || 100
   form.files = []
+  editingLessonInfo.value = {
+    courseName: row.courseName || '课程作业',
+    timeText: lessonDateRangeText(row.scheduleStartTime, row.scheduleEndTime),
+    teacherName: row.scheduleTeacherName || row.teacherName || '',
+    studentCount: row.studentCount
+  }
   createOpen.value = true
   loadingEditDetail.value = true
   try {
@@ -159,7 +273,21 @@ async function openEdit(row: HomeworkItem) {
     if (editingId.value !== row.id) return
     if (detail) {
       form.content = detail.content ?? form.content
+      form.scheduleId = detail.scheduleId ?? form.scheduleId
       if (detail.maxScore != null) form.maxScore = Number(detail.maxScore) || 100
+      editingLessonInfo.value = {
+        courseName: detail.courseName || editingLessonInfo.value?.courseName || '课程作业',
+        timeText:
+          lessonDateRangeText(detail.scheduleStartTime, detail.scheduleEndTime) ||
+          editingLessonInfo.value?.timeText ||
+          '',
+        teacherName:
+          detail.scheduleTeacherName ||
+          detail.teacherName ||
+          editingLessonInfo.value?.teacherName ||
+          '',
+        studentCount: detail.studentCount ?? editingLessonInfo.value?.studentCount
+      }
       if (Array.isArray(detail.files)) {
         form.files = detail.files.map((f) => ({
           id: Number(f.id),
@@ -179,8 +307,12 @@ async function openEdit(row: HomeworkItem) {
 }
 
 async function submitCreate() {
+  if (!editingId.value && (!form.scheduleId || !form.courseId)) {
+    toast.warning('请选择一节已上完且未布置作业的课次')
+    return
+  }
   if (!form.title.trim() || !form.courseId) {
-    toast.warning('请填写作业标题并选择所属课程')
+    toast.warning('请填写作业标题并选择关联课次')
     return
   }
   saving.value = true
@@ -188,6 +320,7 @@ async function submitCreate() {
     const payload = {
       title: form.title.trim(),
       courseId: form.courseId,
+      scheduleId: form.scheduleId,
       content: form.content.trim() || undefined,
       deadline: form.deadline ? toUtcIso(`${form.deadline} 23:59:00`) : undefined,
       scoreEnabled: true,
@@ -215,22 +348,44 @@ async function submitCreate() {
 const assignOpen = ref(false)
 const assignTarget = ref<HomeworkItem | null>(null)
 const assignStudentIds = ref<number[]>([])
+const assignLockedIds = ref<number[]>([])
+const loadingAssignDetail = ref(false)
 const assigning = ref(false)
 
-function openAssign(row: HomeworkItem) {
+async function openAssign(row: HomeworkItem) {
   assignTarget.value = row
   assignStudentIds.value = []
+  assignLockedIds.value = (row.studentPreviews ?? [])
+    .map((p) => Number(p.studentId))
+    .filter((id) => id > 0)
   assignOpen.value = true
+  loadingAssignDetail.value = true
+  try {
+    const detail = await getHomework(row.id)
+    if (assignTarget.value?.id !== row.id) return
+    if (Array.isArray(detail?.students)) {
+      assignLockedIds.value = detail.students
+        .map((s) => Number(s.studentId))
+        .filter((id) => id > 0)
+    }
+  } catch {
+    // 保留首帧 studentPreviews 兜底
+  } finally {
+    if (assignTarget.value?.id === row.id) {
+      loadingAssignDetail.value = false
+    }
+  }
 }
 
 async function submitAssign() {
-  if (!assignTarget.value || !assignStudentIds.value.length) {
-    toast.warning('请至少选择一位要补发作业的学员')
+  const lockedSet = new Set(assignLockedIds.value.map(Number))
+  const ids = assignStudentIds.value.map(Number).filter((id) => id > 0 && !lockedSet.has(id))
+  if (!assignTarget.value || !ids.length) {
+    toast.warning('请至少选择一位尚未分配的新学员')
     return
   }
   assigning.value = true
   try {
-    const ids = assignStudentIds.value.map(Number)
     await assignHomework(assignTarget.value.id, { studentIds: ids })
     toast.success(ids.length > 1 ? `已批量补发给 ${ids.length} 位学员` : '已补发给该学员')
     assignOpen.value = false
@@ -503,8 +658,8 @@ async function submitReview(sub: HomeworkSubmissionItem, idx = 0) {
 
 const columns: TableColumn<HomeworkItem>[] = [
   { key: 'title', label: '作业标题' },
-  { key: 'courseName', label: '所属课程' },
-  { key: 'progress', label: '提交进度', align: 'center' },
+  { key: 'courseLesson', label: '所属课次', width: '240px' },
+  { key: 'progress', label: '提交进度', align: 'center', width: '230px' },
   { key: 'reviewStatus', label: '批改状态', align: 'center' },
   { key: 'deadline', label: '截止时间', format: (r) => (r.deadline ? formatDateTimeShort(r.deadline) : '不限') },
   { key: 'createdTime', label: '布置时间', format: (r) => formatDateTimeShort(r.createdTime) },
@@ -566,10 +721,81 @@ const columns: TableColumn<HomeworkItem>[] = [
         <template #cell-title="{ row }">
           <span class="font-bold text-ink">{{ row.title }}</span>
         </template>
+        <template #cell-courseLesson="{ row }">
+          <div class="min-w-[180px] space-y-1 text-left">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-bold text-ink">{{ row.courseName || '未指定课程' }}</span>
+              <span
+                v-if="row.scheduleTeacherName || row.teacherName"
+                class="inline-flex items-center rounded-full border border-line-weak bg-paper px-1.5 py-0.5 text-[10px] font-semibold text-ink-2"
+              >
+                {{ row.scheduleTeacherName || row.teacherName }}老师
+              </span>
+            </div>
+            <div class="num-tabular flex items-center gap-1 text-[11px] text-ink-3">
+              <Clock class="h-3 w-3 shrink-0" />
+              <span v-if="row.scheduleStartTime">
+                {{ lessonDateRangeText(row.scheduleStartTime, row.scheduleEndTime) }}
+              </span>
+              <span v-else>未关联具体课次</span>
+            </div>
+          </div>
+        </template>
         <template #cell-progress="{ row }">
-          <JBadge :tone="row.submittedCount >= row.studentCount && row.studentCount > 0 ? 'green' : 'yellow'">
-            {{ row.submittedCount }} / {{ row.studentCount }} 已交
-          </JBadge>
+          <div class="flex flex-col items-center gap-1.5 py-0.5">
+            <HomeworkProgressPopover
+              :title="row.title"
+              :submitted-count="row.submittedCount"
+              :reviewed-count="row.reviewedCount ?? 0"
+              :student-count="row.studentCount"
+              :previews="row.studentPreviews"
+              :student-meta-map="studentOptsMap"
+              @review="openReview(row)"
+            >
+              <JBadge
+                :tone="row.submittedCount >= row.studentCount && row.studentCount > 0 ? 'green' : 'yellow'"
+                class="cursor-pointer transition hover:opacity-85"
+              >
+                {{ row.submittedCount }} / {{ row.studentCount }} 已交
+              </JBadge>
+            </HomeworkProgressPopover>
+
+            <div v-if="row.studentPreviews?.length" class="flex items-center justify-center -space-x-2">
+              <JAvatarCard
+                v-for="stu in row.studentPreviews.slice(0, 5)"
+                :key="stu.studentId"
+                ring
+                :name="stu.realName"
+                :avatar-url="stu.avatarUrl"
+                size="sm"
+                :tone="genderAvatarTone(studentOptsMap.get(Number(stu.studentId))?.gender, 'sky')"
+                fallback="学"
+                :subtitle="`学号：${studentOptsMap.get(Number(stu.studentId))?.studentNo || '未编学号'}`"
+                :badge="hwStatusBadgeText(stu.status)"
+                :badge-tone="hwStatusBadgeTone(stu.status)"
+                :meta="hwStudentMeta(stu)"
+                :footer-title="row.courseName"
+                :footer-sub="lessonDateRangeText(row.scheduleStartTime, row.scheduleEndTime) || undefined"
+                :class="stu.status < 2 ? 'opacity-70' : ''"
+              />
+              <HomeworkProgressPopover
+                v-if="row.studentPreviews.length > 5"
+                :title="row.title"
+                :submitted-count="row.submittedCount"
+                :reviewed-count="row.reviewedCount ?? 0"
+                :student-count="row.studentCount"
+                :previews="row.studentPreviews"
+                :student-meta-map="studentOptsMap"
+                @review="openReview(row)"
+              >
+                <span
+                  class="num-tabular relative z-0 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-line-weak bg-paper-elevated text-[10px] font-bold text-ink-2 ring-2 ring-card transition hover:z-20 hover:bg-accent-soft hover:text-accent"
+                >
+                  +{{ row.studentPreviews.length - 5 }}
+                </span>
+              </HomeworkProgressPopover>
+            </div>
+          </div>
         </template>
         <template #cell-reviewStatus="{ row }">
           <JBadge v-if="row.submittedCount === 0" tone="neutral">
@@ -641,14 +867,89 @@ const columns: TableColumn<HomeworkItem>[] = [
         <!-- 作业设定 -->
         <section class="space-y-4">
           <div class="sheet-section-head">作业设定</div>
-          <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <JFormField label="所属课程" required>
-              <JSelect v-model="form.courseId" :options="courseSelectOptions" searchable placeholder="选择所属课程" />
-            </JFormField>
-            <JFormField label="作业标题" required>
-              <JInput v-model="form.title" placeholder="如：第 3 课音阶巩固练习" />
-            </JFormField>
+
+          <!-- 新建模式：仅展示已上完且未布置过作业的课次 -->
+          <JFormField
+            v-if="!editingId"
+            label="关联课次"
+            required
+            hint="仅显示已上完且未布置过作业的课次"
+          >
+            <div class="space-y-2.5">
+              <JInput v-model="scheduleKeyword" placeholder="搜索课程名、老师、日期或学员…" clearable>
+                <template #prefix><Search class="h-3.5 w-3.5" /></template>
+              </JInput>
+
+              <div v-if="loadingCompletedSchedules" class="space-y-2">
+                <div v-for="n in 3" :key="n" class="h-16 animate-pulse rounded-xl bg-paper-elevated/70" />
+              </div>
+              <div v-else-if="availableSchedules.length" class="max-h-60 space-y-2 overflow-y-auto pr-1">
+                <button
+                  v-for="s in availableSchedules"
+                  :key="s.id"
+                  type="button"
+                  class="w-full cursor-pointer rounded-xl border p-3 text-left transition"
+                  :class="
+                    form.scheduleId === s.id
+                      ? 'border-accent bg-accent-soft/55 shadow-xs'
+                      : 'border-line-weak bg-paper/55 hover:border-line hover:bg-card'
+                  "
+                  @click="pickSchedule(s)"
+                >
+                  <div class="flex items-start justify-between gap-2">
+                    <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                      <span class="truncate text-sm font-bold text-ink">{{ s.courseName }}</span>
+                      <JBadge v-if="s.teacherName" tone="neutral">{{ s.teacherName }}老师</JBadge>
+                    </div>
+                    <span
+                      class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition"
+                      :class="
+                        form.scheduleId === s.id
+                          ? 'border-accent bg-accent text-white'
+                          : 'border-line-strong bg-transparent'
+                      "
+                    >
+                      <Check v-if="form.scheduleId === s.id" class="h-3 w-3" />
+                    </span>
+                  </div>
+                  <div class="num-tabular mt-1.5 flex items-center gap-1.5 text-[11px] text-ink-2">
+                    <CalendarDays class="h-3.5 w-3.5 shrink-0 text-ink-3" />
+                    <span>{{ lessonDateRangeText(s.startTime, s.endTime) }}</span>
+                  </div>
+                  <div class="mt-1 flex items-center gap-1.5 text-[11px] text-ink-3">
+                    <Users class="h-3.5 w-3.5 shrink-0" />
+                    <span class="truncate">{{ scheduleStudentsSummary(s) }}</span>
+                  </div>
+                </button>
+              </div>
+              <div
+                v-else
+                class="rounded-xl border border-dashed border-line-weak bg-paper/55 px-4 py-6 text-center text-xs text-ink-3"
+              >
+                暂无已上完且未布置过作业的课次
+              </div>
+            </div>
+          </JFormField>
+
+          <!-- 编辑模式：锁定回显原关联课次 -->
+          <div
+            v-else-if="editingLessonInfo"
+            class="rounded-xl border border-line-weak bg-paper/65 px-3.5 py-2.5 text-xs"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="font-bold text-ink">{{ editingLessonInfo.courseName }}</span>
+              <JBadge v-if="editingLessonInfo.teacherName" tone="neutral">{{ editingLessonInfo.teacherName }}老师</JBadge>
+              <JBadge v-if="editingLessonInfo.studentCount != null" tone="blue">{{ editingLessonInfo.studentCount }} 位学员</JBadge>
+            </div>
+            <div v-if="editingLessonInfo.timeText" class="num-tabular mt-1 flex items-center gap-1.5 text-[11px] text-ink-3">
+              <CalendarDays class="h-3.5 w-3.5" />
+              <span>{{ editingLessonInfo.timeText }}</span>
+            </div>
           </div>
+
+          <JFormField label="作业标题" required>
+            <JInput v-model="form.title" placeholder="如：第 3 课音阶巩固练习" />
+          </JFormField>
           <div class="grid grid-cols-2 gap-4">
             <JFormField label="截止日期" hint="默认当天 23:59">
               <JDatePicker v-model="form.deadline" clearable placeholder="选择截止日期" />
@@ -691,15 +992,22 @@ const columns: TableColumn<HomeworkItem>[] = [
     >
       <div class="space-y-5">
         <div v-if="assignTarget" class="rounded-2xl bg-gradient-to-br from-card-warm to-paper/75 p-4">
-          <div class="text-[11px] font-semibold text-accent">{{ assignTarget.courseName || '课程作业' }}</div>
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-[11px] font-semibold text-accent">{{ assignTarget.courseName || '课程作业' }}</div>
+            <JBadge v-if="loadingAssignDetail" tone="neutral">同步名单中…</JBadge>
+            <JBadge v-else tone="green">已分配 {{ assignLockedIds.length }} 人</JBadge>
+          </div>
           <div class="mt-1 font-serif text-base font-extrabold text-ink">{{ assignTarget.title }}</div>
           <div class="mt-1.5 text-xs text-ink-3">
             当前提交进度 {{ assignTarget.submittedCount }} / {{ assignTarget.studentCount }} 人
+            <span v-if="assignTarget.scheduleStartTime"> · {{ lessonDateRangeText(assignTarget.scheduleStartTime, assignTarget.scheduleEndTime) }}</span>
           </div>
         </div>
-        <JFormField label="选择目标学员（可多选）" required>
+        <JFormField label="选择目标学员（已分配学员已锁定展示，勾选新学员即可补发）" required>
           <JAvatarStackPicker
             v-model="assignStudentIds"
+            :locked-ids="assignLockedIds"
+            locked-label="已分配"
             :options="studentPickerOptions"
             empty-text="未选择学员"
             search-placeholder="搜索学员姓名或学号…"
